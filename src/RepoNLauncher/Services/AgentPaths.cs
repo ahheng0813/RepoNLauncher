@@ -15,6 +15,9 @@ public static class AgentPaths
     /// <summary>.claude.json sits in the home folder, unless CLAUDE_CONFIG_DIR moves it too.</summary>
     public static string ClaudeStatePath => Path.Combine(ClaudeCustomDir ?? Home, ".claude.json");
 
+    /// <summary>Claude Code's sign-in. Only its write time is ever looked at, to notice a new sign-in.</summary>
+    public static string ClaudeCredentialsPath => Path.Combine(ClaudeConfigDir, ".credentials.json");
+
     /// <summary>Session transcripts, one folder per working directory.</summary>
     public static string ClaudeProjectsDir => Path.Combine(ClaudeConfigDir, "projects");
 

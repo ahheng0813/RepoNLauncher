@@ -24,22 +24,54 @@ public class ClaudeUsageService
     private static readonly byte[] UsageMarker = "\"usage\""u8.ToArray();
     private static readonly byte[] AssistantMarker = "\"assistant\""u8.ToArray();
 
-    private static readonly TimeSpan FetchTimeout = TimeSpan.FromSeconds(30);
+    // Each run starts the whole of Claude Code, which takes a while on some PCs (20 seconds and more has been seen).
+    private static readonly TimeSpan FetchTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan StatusTimeout = TimeSpan.FromSeconds(30);
+
+    // What Claude Code says when its sign-in can't be used: "Failed to authenticate: OAuth session expired…",
+    // "Not logged in · Please run /login", "Login expired · Please run /login"…
+    private static readonly string[] SignInErrorMarkers = ["Failed to authenticate", "Not logged in", "/login", "auth login"];
 
     private readonly JsonlTail<ClaudeResponse> _transcripts = new(ParseLine);
     private bool _usageCommandWorks = true;
 
+    // When Claude Code last said its sign-in doesn't work; null once it fetches the limits again.
+    private DateTimeOffset? _signInFailedAt;
+
     public string UsagePageUrl => "https://claude.ai/settings/usage";
+
+    /// <summary>
+    /// Claude Code's sign-in has changed since it last said it didn't work, e.g. the user just signed in again: worth
+    /// checking the plan limits now rather than at the next regular check.
+    /// </summary>
+    public bool SignInChangedSinceFailure =>
+        _signInFailedAt is { } failed && File.GetLastWriteTimeUtc(AgentPaths.ClaudeCredentialsPath) > failed.UtcDateTime;
 
     /// <param name="program">The claude program, to have it fetch the plan limits first; null to show what it last saved.</param>
     public AiToolUsage Read(string? program = null)
     {
         var usage = ReadState(AgentPaths.ClaudeStatePath);
-        if (program != null && usage.IsSignedIn && !(usage.LimitsAsOf > DateTimeOffset.Now.AddMinutes(-1)) && FetchLimits(program))
-            usage = ReadState(AgentPaths.ClaudeStatePath);
+        if (program != null && usage.IsSignedIn && !(usage.LimitsAsOf > DateTimeOffset.Now.AddMinutes(-1)))
+        {
+            var checkedAt = DateTimeOffset.Now;
+            var result = FetchLimits(program);
+            if (result == FetchResult.Ran)
+            {
+                usage = ReadState(AgentPaths.ClaudeStatePath);
+                // /usage saves the limits only while signed in to a Claude plan. Signed out, it just prints a cost summary,
+                // so when nothing new was saved, ask why. (Claude Code keeps the account on record after signing out.)
+                var signedIn = usage.LimitsAsOf > checkedAt ? true : IsSignedIn(program);
+                if (signedIn == true) _signInFailedAt = null;
+                else if (signedIn == false) result = FetchResult.SignInExpired;
+            }
+            if (result == FetchResult.SignInExpired) _signInFailedAt = DateTimeOffset.Now;
+        }
+
+        // Limits saved after the failed check mean Claude Code got in after all, signed in again or in use elsewhere.
+        var signInExpired = usage.IsSignedIn && _signInFailedAt is { } failedAt && !(usage.LimitsAsOf > failedAt);
         var records = ReadTranscripts(AgentPaths.ClaudeProjectsDir);
         var (periods, models) = UsageSummary.Summarize(records);
-        return usage with { HasLocalSessions = records.Count > 0, Periods = periods, Models = models };
+        return usage with { SignInExpired = signInExpired, HasLocalSessions = records.Count > 0, Periods = periods, Models = models };
     }
 
     private static AiToolUsage ReadState(string statePath)
@@ -88,32 +120,65 @@ public class ClaudeUsageService
         return usage with { Limits = limits, LimitsAsOf = asOf };
     }
 
+    /// <summary>Ran: /usage ran (it saved new limits only if signed in). SignInExpired: it said the sign-in doesn't work.</summary>
+    private enum FetchResult { Ran, Failed, SignInExpired }
+
+    // Always the same folder: Claude Code makes an empty notes folder for each folder it runs in.
+    private static string RunFolder => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
     // Claude Code saves the limits only while it's in use. Its /usage command fetches them and saves them to
     // ~/.claude.json; run with -p it's handled on this PC with no model call, and nothing is kept as a chat.
-    private bool FetchLimits(string program)
+    // Hooks are off for it: session hooks (often from plugins) have no session to work on here, and can take longer
+    // than the check itself.
+    private FetchResult FetchLimits(string program)
     {
-        if (!_usageCommandWorks) return false;
-        // Always the same folder: Claude Code makes an empty notes folder for each folder it runs in.
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!_usageCommandWorks) return FetchResult.Failed;
         var output = AgentCli.Run(program,
-            ["-p", "/usage", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config", "--tools", ""],
-            home, FetchTimeout);
-        if (output == null) return false;
+            ["-p", "/usage", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config", "--tools", "",
+             "--settings", """{"disableAllHooks":true}"""],
+            RunFolder, FetchTimeout);
+        if (output == null) return FetchResult.Failed;
         try
         {
             using var document = JsonDocument.Parse(output);
             var result = document.RootElement;
+            // A failed check replies with an error (and exit code 1) and no local_command: say why if it's the sign-in.
+            if (result.TryGetProperty("is_error", out var error) && error.ValueKind == JsonValueKind.True)
+                return String(result, "result") is { } message && SignInErrorMarkers.Any(m => message.Contains(m, StringComparison.OrdinalIgnoreCase))
+                    ? FetchResult.SignInExpired
+                    : FetchResult.Failed;
             // Should a Claude Code version pass "/usage" to the model instead, stop: that would use up the plan it's checking.
             if (String(result, "local_command") != "usage")
             {
                 _usageCommandWorks = false;
-                return false;
+                return FetchResult.Failed;
             }
-            return !(result.TryGetProperty("is_error", out var error) && error.ValueKind == JsonValueKind.True);
+            return FetchResult.Ran;
         }
         catch (JsonException)
         {
-            return false;
+            return FetchResult.Failed;
+        }
+    }
+
+    // `claude auth status` answers {"loggedIn": false, …} once Claude Code's own sign-in is gone or no longer works.
+    // Null when it can't tell.
+    private static bool? IsSignedIn(string program)
+    {
+        var output = AgentCli.Run(program, ["auth", "status"], RunFolder, StatusTimeout);
+        if (output == null) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(output);
+            return document.RootElement.ValueKind == JsonValueKind.Object &&
+                   document.RootElement.TryGetProperty("loggedIn", out var loggedIn) &&
+                   loggedIn.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? loggedIn.GetBoolean()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

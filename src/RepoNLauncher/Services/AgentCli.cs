@@ -57,11 +57,15 @@ public static class AgentCli
         return info;
     }
 
-    /// <summary>Runs <paramref name="program"/> to the end and returns what it printed; null if it couldn't start, failed or ran past <paramref name="timeout"/>.</summary>
+    /// <summary>
+    /// Runs <paramref name="program"/> to the end and returns what it printed, whatever its exit code (a failing program
+    /// often prints why); null if it couldn't start or ran past <paramref name="timeout"/>.
+    /// </summary>
     public static string? Run(string program, IEnumerable<string> arguments, string workingDirectory, TimeSpan timeout)
     {
         try
         {
+            var started = Stopwatch.StartNew();
             using var process = Process.Start(StartInfo(program, arguments, workingDirectory));
             if (process == null) return null;
             process.StandardInput.Close();
@@ -72,9 +76,12 @@ public static class AgentCli
                 Kill(process);
                 return null;
             }
-            return process.ExitCode == 0 ? output.Result : null;
+            // Its output ends when everything holding it lets go, and a program it started (a hook, a helper) may
+            // outlive it; give that a moment, but no longer than the timeout.
+            var left = timeout - started.Elapsed;
+            return output.Wait(left > TimeSpan.FromSeconds(2) ? left : TimeSpan.FromSeconds(2)) ? output.Result : null;
         }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or AggregateException)
         {
             return null;
         }

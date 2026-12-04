@@ -53,8 +53,10 @@ public partial class AiUsageViewModel : ObservableObject
 
     private async Task ReadAsync(bool checkLimits)
     {
-        var (claudeCli, codexCli) = await Task.Run(() => (AgentCli.FindClaude(), AgentCli.FindCodex()));
-        var claude = Task.Run(() => _claude.Read(checkLimits ? claudeCli : null));
+        var (claudeCli, codexCli, claudeSignedInAgain) = await Task.Run(() =>
+            (AgentCli.FindClaude(), AgentCli.FindCodex(), _claude.SignInChangedSinceFailure));
+        // After a sign-in that had expired, check again at once, so the card catches up within a minute of signing in.
+        var claude = Task.Run(() => _claude.Read(checkLimits || claudeSignedInAgain ? claudeCli : null));
         var codex = Task.Run(() => _codex.Read(checkLimits ? codexCli : null));
         ClaudeCard = AiToolCardViewModel.ForClaude(await claude, _claude.UsagePageUrl, claudeCli);
         CodexCard = AiToolCardViewModel.ForCodex(await codex, _codex.UsagePageUrl, codexCli);
@@ -68,12 +70,16 @@ public class AiToolCardViewModel
     {
         Name = name;
         IsSignedIn = usage.IsSignedIn;
+        IsSignInExpired = usage.IsSignedIn && usage.SignInExpired;
         Account = usage.Account;
-        SignInText = !usage.IsSignedIn ? "Not signed in" : usage.Plan != null ? $"Signed in · {usage.Plan}" : "Signed in";
+        SignInText = !usage.IsSignedIn ? "Not signed in"
+            : IsSignInExpired ? "Sign-in expired"
+            : usage.Plan != null ? $"Signed in · {usage.Plan}" : "Signed in";
         Plan = usage.IsSignedIn ? usage.Plan : null;
         UsagePageUrl = usagePageUrl;
         Limits = usage.Limits.Select(l => new LimitRow(l)).ToList();
-        BarLimits = Limits.Take(2).ToList();
+        // Limits that can't be checked any more could be days old; the bar says why instead of showing them as current.
+        BarLimits = IsSignInExpired ? [] : Limits.Take(2).ToList();
         HasLocalSessions = usage.HasLocalSessions;
         Periods = usage.Periods.Select(p => new PeriodRow(p)).ToList();
         var modelTotal = Math.Max(1, usage.Models.Sum(m => m.Tokens));
@@ -82,6 +88,9 @@ public class AiToolCardViewModel
 
     public string Name { get; }
     public bool IsSignedIn { get; }
+
+    /// <summary>Signed in on record, but the tool's sign-in no longer works, so the plan limits can't be checked.</summary>
+    public bool IsSignInExpired { get; }
     public string SignInText { get; }
     public string? Account { get; }
     public string? Plan { get; }
@@ -101,7 +110,8 @@ public class AiToolCardViewModel
     public IReadOnlyList<LimitRow> BarLimits { get; }
 
     /// <summary>What the usage bar shows in place of the limits when there are none.</summary>
-    public string BarNote => Limits.Count > 0 ? string.Empty
+    public string BarNote => IsSignInExpired ? "Sign-in expired"
+        : Limits.Count > 0 ? string.Empty
         : InstallUrl != null ? "Not installed"
         : !IsSignedIn ? "Not signed in"
         : "No plan limits yet";
@@ -113,12 +123,18 @@ public class AiToolCardViewModel
     // cliPath is null when Claude Code isn't installed; the sign-in command needs it, so the card offers the install page instead.
     public static AiToolCardViewModel ForClaude(AiToolUsage usage, string usagePageUrl, string? cliPath) => new("Claude", usage, usagePageUrl)
     {
-        SignInCommand = usage.IsSignedIn || cliPath == null ? null : AgentCli.ConsoleCommand(cliPath, "auth login"),
+        SignInCommand = (usage.IsSignedIn && !usage.SignInExpired) || cliPath == null ? null : AgentCli.ConsoleCommand(cliPath, "auth login"),
         InstallUrl = usage.IsSignedIn || cliPath != null ? null : AgentCli.ClaudeInstallUrl,
-        SignInHint = usage.IsSignedIn ? null
+        SignInHint = usage.IsSignedIn && usage.SignInExpired
+                ? "Claude Code's sign-in on this PC has expired, so it can't check your plan limits. Sign in again to update them."
+            : usage.IsSignedIn ? null
             : cliPath == null ? "Claude Code isn't installed on this PC. Install it to chat with Claude and see its plan limits here."
             : "Sign in to Claude Code to see its plan limits here.",
-        LimitsNote = usage.LimitsAsOf is not { } asOf
+        LimitsNote = usage.IsSignedIn && usage.SignInExpired
+                ? usage.LimitsAsOf is { } savedAt
+                    ? $"Last saved by Claude Code {Ago(savedAt)}, so they may be out of date. The usage page always has the latest."
+                    : "Claude Code can't fetch your plan limits until it's signed in again. The usage page has them."
+            : usage.LimitsAsOf is not { } asOf
             ? "Claude Code hasn't fetched your plan limits yet. The usage page has them."
             : cliPath != null
                 ? $"Checked with Claude Code {Ago(asOf)}. {CheckedAgainText} The usage page always has the latest."

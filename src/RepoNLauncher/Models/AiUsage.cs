@@ -27,6 +27,12 @@ public record AiToolUsage
     public string? Account { get; init; }
     public string? Plan { get; init; }
 
+    /// <summary>
+    /// The tool still has an account on record, but when asked for the plan limits it said its sign-in no longer works
+    /// (expired, revoked, signed out), so the limits stay as last saved until it's signed in again.
+    /// </summary>
+    public bool SignInExpired { get; init; }
+
     /// <summary>Plan limits as the tool last saved them; empty when it hasn't.</summary>
     public IReadOnlyList<UsageLimit> Limits { get; init; } = [];
     public DateTimeOffset? LimitsAsOf { get; init; }

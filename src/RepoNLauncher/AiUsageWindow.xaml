@@ -203,6 +203,9 @@
                 <DataTrigger Binding="{Binding IsSignedIn}" Value="False">
                     <Setter TargetName="SignInDot" Property="Fill" Value="{DynamicResource Text.Muted}"/>
                 </DataTrigger>
+                <DataTrigger Binding="{Binding IsSignInExpired}" Value="True">
+                    <Setter TargetName="SignInDot" Property="Fill" Value="{DynamicResource Warning}"/>
+                </DataTrigger>
                 <DataTrigger Binding="{Binding HasLocalSessions}" Value="False">
                     <Setter TargetName="NoSessions" Property="Visibility" Value="Visible"/>
                     <Setter TargetName="Sessions" Property="Visibility" Value="Collapsed"/>

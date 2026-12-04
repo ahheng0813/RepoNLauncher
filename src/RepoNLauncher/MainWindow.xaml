@@ -213,7 +213,7 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <TextBlock Text="{Binding BarNote}" Foreground="{DynamicResource Text.Muted}" FontSize="12" Margin="12,0,0,0"
-                           VerticalAlignment="Center"
+                           VerticalAlignment="Center" ToolTip="{Binding SignInHint}"
                            Visibility="{Binding BarNote, Converter={StaticResource StringNotEmptyToVisibility}}"/>
             </StackPanel>
         </DataTemplate>
