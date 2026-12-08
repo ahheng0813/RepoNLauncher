@@ -42,7 +42,7 @@ The files aren't code-signed yet, so Windows may warn before the first run: choo
 ### What else you need
 
 - [Git for Windows](https://git-scm.com/download/win).
-- To run a project from the dashboard, the tools it runs with: Flutter, the .NET SDK, Node.js or Python.
+- To run a project from the dashboard, the tools it runs with: Flutter, the .NET SDK, Node.js, Python or PHP.
 - For **AI Chat** and the AI usage bar, Claude Code or Codex installed and signed in.
 - For **Phone screen**, an Android phone with USB debugging on, or an emulator. The app downloads scrcpy for you.
 - For **Android emulators**, Android Studio's SDK with the Android Emulator and at least one system image (SDK Manager in Android Studio).

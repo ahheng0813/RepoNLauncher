@@ -227,13 +227,15 @@ public partial class MainViewModel : ObservableObject
 
     // Projects saved before a DetectKind improvement (e.g. recognizing .slnx solutions) are stuck
     // with a stale ProjectKind.Unknown forever unless re-checked, since Kind is only set once on add.
+    // Node ones too: a Laravel project was Node (it has a package.json) until PHP came before it.
+    // A kind the user picked is kept apart in KindOverride, so this only moves what detection found.
     private void RedetectUnknownKinds()
     {
         var changed = false;
-        foreach (var info in _config.Projects.Where(p => p.Kind == ProjectKind.Unknown))
+        foreach (var info in _config.Projects.Where(p => p.Kind is ProjectKind.Unknown or ProjectKind.Node))
         {
             var kind = _scanner.DetectKind(info.Path);
-            if (kind != ProjectKind.Unknown)
+            if (kind != ProjectKind.Unknown && kind != info.Kind)
             {
                 info.Kind = kind;
                 changed = true;

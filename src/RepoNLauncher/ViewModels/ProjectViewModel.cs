@@ -154,6 +154,7 @@ public partial class ProjectViewModel : ObservableObject
         ProjectKind.DotNet => "Leave empty to use dotnet run on the project's .csproj",
         ProjectKind.Node => "e.g. npm run dev, or choose the file to run",
         ProjectKind.Python => "e.g. python main.py, or choose the file to run",
+        ProjectKind.PHP => "e.g. php -S localhost:8000, or php artisan serve for Laravel",
         _ => "The command that starts this project, or choose the file to run",
     };
 
@@ -1484,7 +1485,12 @@ public partial class ProjectViewModel : ObservableObject
     private static string? TryExtractLocalUrl(string line)
     {
         var match = LocalUrlPattern.Match(AnsiEscape.Replace(line, string.Empty));
-        return match.Success ? match.Value.TrimEnd('.', ',', ')') : null;
+        if (!match.Success) return null;
+        var url = match.Value.TrimEnd('.', ',', ')');
+        // Laravel brackets its address, "Server running on [http://127.0.0.1:8000].", but an IPv6 host's own ] stays.
+        if (url.EndsWith(']') && url.Count(c => c == ']') > url.Count(c => c == '['))
+            url = url[..^1].TrimEnd('.', ',', ')');
+        return url;
     }
 
     // A server left over from a crashed run or started from another terminal keeps the port bound,
@@ -1631,6 +1637,7 @@ public partial class ProjectViewModel : ObservableObject
             {
                 ProjectKind.Python => "Python files (*.py;*.pyw)|*.py;*.pyw|All files (*.*)|*.*",
                 ProjectKind.Node => "JavaScript and TypeScript (*.js;*.mjs;*.cjs;*.ts;*.mts;*.cts)|*.js;*.mjs;*.cjs;*.ts;*.mts;*.cts|All files (*.*)|*.*",
+                ProjectKind.PHP => "PHP files (*.php)|*.php|All files (*.*)|*.*",
                 _ => "Scripts and programs|*.py;*.pyw;*.js;*.mjs;*.cjs;*.ts;*.bat;*.cmd;*.ps1;*.sh;*.exe;*.rb;*.php;*.go;*.dart;*.java|All files (*.*)|*.*",
             },
         };

@@ -40,7 +40,7 @@
     <!-- Selected text in a run's console: see-through, so the text keeps its own color -->
     <SolidColorBrush x:Key="Console.Selection" Color="#60CCCCCC"/>
 
-    <!-- A project's kind, in the project list's [Flutter] tags; Node, Python and the rest use Success, Warning and Text.Muted -->
+    <!-- A project's kind, in the project list's [Flutter] tags; Node, Python, PHP and the rest use Success, Warning, Cyan and Text.Muted -->
     <SolidColorBrush x:Key="Kind.Flutter" Color="#3A96DD"/>
     <SolidColorBrush x:Key="Kind.DotNet" Color="#D670D6"/>
 

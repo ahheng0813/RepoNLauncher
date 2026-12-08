@@ -110,6 +110,9 @@
                 <DataTrigger Binding="{Binding Kind}" Value="Python">
                     <Setter Property="Foreground" Value="{DynamicResource Warning}"/>
                 </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="PHP">
+                    <Setter Property="Foreground" Value="{DynamicResource Cyan}"/>
+                </DataTrigger>
             </Style.Triggers>
         </Style>
 

@@ -15,13 +15,17 @@ public class ProjectScannerService : IProjectScanner
 {
     private static readonly string[] SkipDirNames =
     {
-        ".git", "node_modules", "bin", "obj", "build", ".dart_tool", ".idea", ".vscode", ".vs"
+        ".git", "node_modules", "vendor", "bin", "obj", "build", ".dart_tool", ".idea", ".vscode", ".vs"
     };
 
     private static readonly string[] PythonMarkers =
     {
         "pyproject.toml", "requirements.txt", "setup.py", "Pipfile", "manage.py"
     };
+
+    // Composer's manifest, and Laravel's artisan script. Laravel also ships a package.json for its front-end build,
+    // so these are checked before Node.
+    private static readonly string[] PhpMarkers = { "composer.json", "artisan" };
 
     public List<ProjectInfo> Scan(string rootPath, int maxDepth = 3)
     {
@@ -73,13 +77,31 @@ public class ProjectScannerService : IProjectScanner
         if (HasDotNetProjectFile(projectPath, depth: 0, maxDepth: 2))
             return ProjectKind.DotNet;
 
+        if (PhpMarkers.Any(file => File.Exists(Path.Combine(projectPath, file))))
+            return ProjectKind.PHP;
+
         if (File.Exists(Path.Combine(projectPath, "package.json")))
             return ProjectKind.Node;
 
         if (PythonMarkers.Any(file => File.Exists(Path.Combine(projectPath, file))))
             return ProjectKind.Python;
 
+        // A plain PHP site (the kind XAMPP serves) has no manifest at all, just its pages: index.php and the rest.
+        if (HasPhpPages(projectPath))
+            return ProjectKind.PHP;
+
         return ProjectKind.Unknown;
+    }
+
+    private static bool HasPhpPages(string projectPath)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(projectPath, "*.php", SearchOption.TopDirectoryOnly).Any() ||
+                   File.Exists(Path.Combine(projectPath, "public", "index.php"));
+        }
+        catch (UnauthorizedAccessException) { return false; }
+        catch (IOException) { return false; }
     }
 
     // .slnx is the newer XML-based solution format (alongside the classic .sln); several repos here

@@ -7,6 +7,7 @@ namespace RepoNLauncher.Services;
 public static class StartCommandBuilder
 {
     private const string Python = "python";
+    private const string Php = "php";
 
     // Runner per file type. Types not listed run as they are (.bat, .cmd, .exe); for anything else
     // cmd.exe falls back to the program Windows associates with the file.
@@ -18,7 +19,7 @@ public static class StartCommandBuilder
         [".ps1"] = "powershell -NoProfile -File",
         [".sh"] = "bash",
         [".rb"] = "ruby",
-        [".php"] = "php",
+        [".php"] = Php,
         [".go"] = "go run",
         [".dart"] = "dart run",
         [".java"] = "java",
@@ -44,6 +45,7 @@ public static class StartCommandBuilder
         {
             true when runner == Python => ProjectKind.Python,
             true when runner is "node" or "npx tsx" => ProjectKind.Node,
+            true when runner == Php => ProjectKind.PHP,
             _ => ProjectKind.Unknown,
         };
 
