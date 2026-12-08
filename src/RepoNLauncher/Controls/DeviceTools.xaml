@@ -212,7 +212,14 @@
 
             <Button Content="&#xE756;" Style="{StaticResource Button.Ghost}" Click="ConsoleButton_Click"
                     AutomationProperties.Name="Console"
-                    ToolTip="Console: the output of the app the dashboard runs on this device, in a window of its own, with Hot reload and Stop"/>
+                    ToolTip="Console: the output of the app the dashboard runs on this device, in a window of its own, with Hot reload and Stop. With nothing run on it from the dashboard, the phone's own log, live. Right-click for the phone's log at any time.">
+                <Button.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="Phone log" Click="PhoneLog_Click"
+                                  ToolTip="Every app's lines and Android's, live (logcat), whatever is running"/>
+                    </ContextMenu>
+                </Button.ContextMenu>
+            </Button>
 
             <ProgressBar IsIndeterminate="True" Width="40" Height="3" VerticalAlignment="Center" Margin="6,0,0,0"
                          Visibility="{Binding IsSendingFiles, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"/>

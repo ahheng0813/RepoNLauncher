@@ -81,6 +81,7 @@ public partial class MainWindow : Window
             _cursorTimer.Stop();
             BrowserWindow.CloseAll();
             RunConsoleWindow.CloseAll();
+            DeviceLogWindow.CloseAll();
             if (DataContext is not MainViewModel vm) return;
             vm.AgentChat.StopAll();
             vm.PhoneScreen.Shutdown();

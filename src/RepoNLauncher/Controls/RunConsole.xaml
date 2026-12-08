@@ -1,5 +1,6 @@
 <!-- A project's Run console: its output, selectable and searchable, and the line typed to the running app. The Run tab
-     shows one, and so does the project's console window. DataContext is the ProjectViewModel. -->
+     shows one, and so does the project's console window. DataContext is the ProjectViewModel; the phone log window shows
+     a device's log in one too, without the input (DataContext a DeviceLogViewModel). -->
 <UserControl x:Class="RepoNLauncher.Controls.RunConsole"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -165,7 +166,7 @@
         </DockPanel>
 
         <!-- The running app's input, as if typed in its terminal: answers to its prompts, flutter run's keys -->
-        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+        <DockPanel x:Name="InputRow" DockPanel.Dock="Bottom" Margin="0,8,0,0">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                 <Button Content="Send" Style="{StaticResource Button.Secondary}" Margin="8,0,0,0"
                         Command="{Binding SendInputCommand}"

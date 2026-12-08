@@ -40,11 +40,38 @@ public partial class RunConsole : UserControl
         set => SetValue(CanPopOutProperty, value);
     }
 
+    public static readonly DependencyProperty CanTypeProperty = DependencyProperty.Register(
+        nameof(CanType), typeof(bool), typeof(RunConsole), new PropertyMetadata(true, (d, e) =>
+            ((RunConsole)d).InputRow.Visibility = (bool)e.NewValue ? Visibility.Visible : Visibility.Collapsed));
+
+    /// <summary>Has the box under the output for typing to the running app; off for a log, which has no one to answer.</summary>
+    public bool CanType
+    {
+        get => (bool)GetValue(CanTypeProperty);
+        set => SetValue(CanTypeProperty, value);
+    }
+
+    public static readonly DependencyProperty ColorsLogLevelsProperty = DependencyProperty.Register(
+        nameof(ColorsLogLevels), typeof(bool), typeof(RunConsole), new PropertyMetadata(false, (d, e) =>
+        {
+            var console = (RunConsole)d;
+            console._logLevels.IsOn = (bool)e.NewValue;
+            console.Output.TextArea.TextView.Redraw();
+        }));
+
+    /// <summary>Shows a phone log's errors in red and its warnings in yellow, as Android Studio's Logcat does.</summary>
+    public bool ColorsLogLevels
+    {
+        get => (bool)GetValue(ColorsLogLevelsProperty);
+        set => SetValue(ColorsLogLevelsProperty, value);
+    }
+
     // A search that long is a paste gone wrong rather than something to look for.
     private const int MaxSelectionToSearch = 200;
 
     private readonly SearchMarker _marker = new();
     private readonly DashboardLineColorizer _dashboardLines = new();
+    private readonly LogLevelColorizer _logLevels = new();
 
     // New output while searching moves the count on, at most this often rather than at every line.
     private readonly DispatcherTimer _recount = new() { Interval = TimeSpan.FromMilliseconds(200) };
@@ -93,6 +120,7 @@ public partial class RunConsole : UserControl
 
         var view = area.TextView;
         view.LineTransformers.Add(_dashboardLines);
+        view.LineTransformers.Add(_logLevels);
         view.LineTransformers.Add(_marker);
         ApplyColors();
         // A theme change while the console isn't loaded is picked up when it is.
@@ -147,6 +175,9 @@ public partial class RunConsole : UserControl
         var cyan = Resource("Cyan", Brushes.Cyan);
         area.TextView.LinkTextForegroundBrush = cyan;
         _dashboardLines.Brush = cyan;
+        _logLevels.ErrorBrush = Resource("Danger", Brushes.Red);
+        _logLevels.WarningBrush = Resource("Warning", Brushes.Gold);
+        _logLevels.QuietBrush = Resource("Text.Muted", Brushes.Gray);
         var warning = (Resource("Warning", Brushes.Gold) as SolidColorBrush)?.Color ?? Colors.Gold;
         _marker.MatchBrush = Frozen(new SolidColorBrush(Color.FromArgb(0x60, warning.R, warning.G, warning.B)));
         _marker.CurrentBrush = Frozen(new SolidColorBrush(warning));
@@ -171,12 +202,17 @@ public partial class RunConsole : UserControl
         Rebuild();
     }
 
-    // The console only ever gains lines at the end, has its last line replaced, or is cleared for a new run; anything
-    // else is shown afresh.
+    // The console only ever gains lines at the end, has its last line replaced, or is cleared for a new run; a log also
+    // lets go of its oldest lines. Anything else is shown afresh.
     private void Lines_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         var document = Output.Document;
-        if (e.Action == NotifyCollectionChangedAction.Add && e.NewStartingIndex == _lineCount && e.NewItems != null)
+        if (e.Action == NotifyCollectionChangedAction.Remove && e.OldStartingIndex == 0
+            && e.OldItems is { Count: > 0 } removed && removed.Count < _lineCount)
+        {
+            RemoveFirstLines(removed.Count);
+        }
+        else if (e.Action == NotifyCollectionChangedAction.Add && e.NewStartingIndex == _lineCount && e.NewItems != null)
         {
             var added = new StringBuilder();
             foreach (string line in e.NewItems)
@@ -220,6 +256,29 @@ public partial class RunConsole : UserControl
         FindMatches(landOnNearest: false);
         // A new run, another run's tab, or another project's console: from its latest output.
         JumpToPresent();
+    }
+
+    // A log keeping only its latest lines lets go of the oldest. A view scrolled up to read stays on the same lines rather
+    // than jumping ahead by what went; the search's matches move up with the text.
+    private void RemoveFirstLines(int count)
+    {
+        var document = Output.Document;
+        var removedLength = document.GetLineByNumber(count + 1).Offset;
+        var removedHeight = Output.TextArea.TextView.GetVisualTopByDocumentLine(count + 1);
+        var offset = Output.VerticalOffset;
+
+        document.Remove(0, removedLength);
+        _lineCount -= count;
+        _lastLineStart -= removedLength;
+
+        var current = _current >= 0 && _current < _matches.Count ? _matches[_current] - removedLength : -1;
+        _matches.RemoveAll(at => at < removedLength);
+        for (var i = 0; i < _matches.Count; i++) _matches[i] -= removedLength;
+        _current = current >= 0 ? _matches.BinarySearch(current) : -1;
+        if (_current < 0) _current = -1;
+        ShowCurrent(scroll: false);
+
+        if (!_following) Output.ScrollToVerticalOffset(Math.Max(0, offset - removedHeight));
     }
 
     // Lines come split already; a line break inside one would put the lines shown out of step with the console's.
@@ -503,6 +562,32 @@ public partial class RunConsole : UserControl
             if (line.Length < Prefix.Length || CurrentContext.Document.GetText(line.Offset, Prefix.Length) != Prefix) return;
             var brush = Brush;
             ChangeLinePart(line.Offset, line.EndOffset, element => element.TextRunProperties.SetForegroundBrush(brush));
+        }
+    }
+
+    /// <summary>
+    /// Colors a phone log's lines by their level, while it's on: errors red and warnings yellow, Verbose ones dimmed, so a
+    /// crash stands out among the rest.
+    /// </summary>
+    private sealed class LogLevelColorizer : DocumentColorizingTransformer
+    {
+        public bool IsOn { get; set; }
+
+        public Brush ErrorBrush { get; set; } = Brushes.Red;
+        public Brush WarningBrush { get; set; } = Brushes.Gold;
+        public Brush QuietBrush { get; set; } = Brushes.Gray;
+
+        protected override void ColorizeLine(DocumentLine line)
+        {
+            if (!IsOn || line.Length == 0) return;
+            var brush = DeviceLogViewModel.LogLevelOf(CurrentContext.Document.GetText(line)) switch
+            {
+                LogLevel.Error => ErrorBrush,
+                LogLevel.Warning => WarningBrush,
+                LogLevel.Verbose => QuietBrush,
+                _ => null,
+            };
+            if (brush != null) ChangeLinePart(line.Offset, line.EndOffset, element => element.TextRunProperties.SetForegroundBrush(brush));
         }
     }
 

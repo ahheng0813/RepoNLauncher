@@ -113,9 +113,17 @@ public interface IDeviceToolsService
 
     /// <summary>Removes a phone's test location providers, so it reports where it really is again.</summary>
     Task ClearPhoneLocationAsync(string serial, CancellationToken ct = default);
+
+    /// <summary>
+    /// The device's own log (logcat), whatever app wrote it: its latest <paramref name="recentEntries"/> entries (a stack
+    /// trace is one entry of many lines), then each new line as it's written, passed to <paramref name="onLine"/> on a
+    /// background thread. A device that isn't connected is waited for, after <paramref name="onWaiting"/>. Ends when the
+    /// device goes or <paramref name="ct"/> is cancelled; throws with adb's reason when adb couldn't read it.
+    /// </summary>
+    Task StreamLogAsync(string serial, int recentEntries, Action<string> onLine, Action? onWaiting = null, CancellationToken ct = default);
 }
 
-/// <summary>The Phone screen's tools that only need adb: screenshots, the phone's files and virtual locations.</summary>
+/// <summary>The Phone screen's tools that only need adb: screenshots, the phone's files and log, and virtual locations.</summary>
 public class DeviceToolsService(IScrcpyService scrcpy) : IDeviceToolsService
 {
     public const string DeviceDownloadFolder = "/sdcard/Download/";
@@ -549,6 +557,46 @@ public class DeviceToolsService(IScrcpyService scrcpy) : IDeviceToolsService
             if (ct.IsCancellationRequested) throw;
             throw new TimeoutException("The device didn't answer in time. Is it still connected?");
         }
+    }
+
+    public async Task StreamLogAsync(string serial, int recentEntries, Action<string> onLine, Action? onWaiting = null,
+        CancellationToken ct = default)
+    {
+        // threadtime: the time, process, thread, level and tag before each message, as Android Studio shows them.
+        var info = NewAdbStartInfo("-s", serial, "logcat", "-v", "threadtime", "-T", recentEntries.ToString(CultureInfo.InvariantCulture));
+        using var process = StartAdb(info);
+        var errors = ReadLogErrorsAsync(process.StandardError, onWaiting);
+        try
+        {
+            var reader = process.StandardOutput;
+            while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+                // Older devices write their lines through a terminal, which ends them with \r\r\n.
+                onLine(line.TrimEnd('\r'));
+            await process.WaitForExitAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            Kill(process);
+            throw;
+        }
+
+        // "error: device 'R58M…' not found", "error: closed": adb's reasons are on its stderr. A device unplugged or shut
+        // down just ends it, with no reason given.
+        if (process.ExitCode != 0 && CleanAdbError(await errors.ConfigureAwait(false)) is { } error)
+            throw new InvalidOperationException(error);
+    }
+
+    // What adb says on stderr while it reads the log: why it couldn't, or that it's waiting for the device.
+    private static async Task<string> ReadLogErrorsAsync(StreamReader reader, Action? onWaiting)
+    {
+        var errors = new StringBuilder();
+        while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+        {
+            // "- waiting for device -": not connected (yet); adb reads its log once it is.
+            if (line.Contains("waiting for device", StringComparison.OrdinalIgnoreCase)) onWaiting?.Invoke();
+            else errors.AppendLine(line);
+        }
+        return errors.ToString();
     }
 
     private ProcessStartInfo NewAdbStartInfo(params string[] args)

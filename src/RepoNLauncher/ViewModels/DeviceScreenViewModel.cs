@@ -309,15 +309,20 @@ public partial class DeviceScreenViewModel : ObservableObject
     }
 
     /// <summary>
-    /// The project whose run on this device the Console button shows, with that run's tab picked; null (saying why) when
-    /// the dashboard hasn't run anything on it.
+    /// The project whose run on this device the Console button shows, with that run's tab picked; null when the dashboard
+    /// hasn't run anything on it, and Console shows the device's own log instead.
     /// </summary>
-    public ProjectViewModel? FindRunConsole()
+    public ProjectViewModel? FindRunConsole() => _phone.FindRunOn?.Invoke(Device);
+
+    /// <summary>The device's own log, every app's lines, to read live; null (saying why) when it's gone.</summary>
+    public DeviceLogViewModel? OpenLog()
     {
-        var project = _phone.FindRunOn?.Invoke(Device);
-        if (project == null)
-            Status = $"Nothing has been run on {Device.Model} from the dashboard yet. Run a Flutter project on it from its Run tab, then Console shows the app's output.";
-        return project;
+        if (!_phone.IsConnected(Device))
+        {
+            Status = $"{Device.Model} isn't connected.";
+            return null;
+        }
+        return new DeviceLogViewModel(_tools, Device);
     }
 
     /// <summary>Copies files or folders dropped on the tools to the device's Download folder.</summary>

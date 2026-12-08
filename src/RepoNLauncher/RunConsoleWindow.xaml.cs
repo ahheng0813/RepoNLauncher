@@ -104,19 +104,19 @@ public partial class RunConsoleWindow : Window
         Top = Math.Min(area.Top + (area.Height - Height) / 2 + step, area.Bottom - Height);
     }
 
-    private static bool IsOnAScreen(Rect bounds)
+    internal static bool IsOnAScreen(Rect bounds)
     {
         // Its title bar, enough of it to drag it by.
         var titleBar = new Rect(bounds.Left, bounds.Top, bounds.Width, 40);
         return Screen.AllScreens.Any(s => WorkingArea(s).IntersectsWith(titleBar));
     }
 
-    private static Screen DashboardScreen() => ScreenOf(Application.Current.MainWindow);
+    internal static Screen DashboardScreen() => ScreenOf(Application.Current.MainWindow);
 
-    private static Screen ScreenOf(Window window) => Screen.FromHandle(new WindowInteropHelper(window).Handle);
+    internal static Screen ScreenOf(Window window) => Screen.FromHandle(new WindowInteropHelper(window).Handle);
 
     // The screen's working area is in device pixels; the window's place in the dashboard's units.
-    private static Rect WorkingArea(Screen screen)
+    internal static Rect WorkingArea(Screen screen)
     {
         var fromDevice = PresentationSource.FromVisual(Application.Current.MainWindow)?.CompositionTarget?.TransformFromDevice
                          ?? Matrix.Identity;
@@ -124,20 +124,22 @@ public partial class RunConsoleWindow : Window
         return new Rect(fromDevice.Transform(new Point(area.Left, area.Top)), fromDevice.Transform(new Vector(area.Width, area.Height)));
     }
 
-    // To the next screen, centred there; a maximized window fills that one instead.
-    private void NextScreen_Click(object sender, RoutedEventArgs e)
+    private void NextScreen_Click(object sender, RoutedEventArgs e) => MoveToNextScreen(this);
+
+    /// <summary>To the next screen, centred there; a maximized window fills that one instead. The phone log's too.</summary>
+    internal static void MoveToNextScreen(Window window)
     {
         var screens = Screen.AllScreens.OrderBy(s => s.Bounds.Left).ThenBy(s => s.Bounds.Top).ToList();
-        var index = screens.FindIndex(s => s.DeviceName == ScreenOf(this).DeviceName);
+        var index = screens.FindIndex(s => s.DeviceName == ScreenOf(window).DeviceName);
         var area = WorkingArea(screens[(index + 1) % screens.Count]);
 
-        var maximized = WindowState == WindowState.Maximized;
-        WindowState = WindowState.Normal;
-        Width = Math.Min(Width, area.Width);
-        Height = Math.Min(Height, area.Height);
-        Left = area.Left + (area.Width - Width) / 2;
-        Top = area.Top + (area.Height - Height) / 2;
-        if (maximized) WindowState = WindowState.Maximized;
+        var maximized = window.WindowState == WindowState.Maximized;
+        window.WindowState = WindowState.Normal;
+        window.Width = Math.Min(window.Width, area.Width);
+        window.Height = Math.Min(window.Height, area.Height);
+        window.Left = area.Left + (area.Width - window.Width) / 2;
+        window.Top = area.Top + (area.Height - window.Height) / 2;
+        if (maximized) window.WindowState = WindowState.Maximized;
     }
 
 

@@ -64,11 +64,21 @@ public partial class DeviceTools : UserControl
         if (DataContext is DeviceScreenViewModel screen) PhoneFilesWindow.ShowFor(screen.Device.Serial, screen.OpenFiles);
     }
 
-    // The run console of the app on this device, with its tab open, beside the phone.
+    // The run console of the app the dashboard runs on this device, with its tab open, beside the phone. With nothing
+    // run there from the dashboard, the device's own log: every app's lines, an app started on the phone itself too.
     private void ConsoleButton_Click(object sender, RoutedEventArgs e)
     {
-        if (DataContext is DeviceScreenViewModel screen && screen.FindRunConsole() is { } project) RunConsoleWindow.Open(project);
+        if (DataContext is not DeviceScreenViewModel screen) return;
+        if (screen.FindRunConsole() is { } project) RunConsoleWindow.Open(project);
+        else OpenLog(screen);
     }
+
+    private void PhoneLog_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is DeviceScreenViewModel screen) OpenLog(screen);
+    }
+
+    private static void OpenLog(DeviceScreenViewModel screen) => DeviceLogWindow.ShowFor(screen.Device.Serial, screen.OpenLog);
 
     private void CameraChoice_Click(object sender, RoutedEventArgs e) => CameraPopup.IsOpen = false;
 

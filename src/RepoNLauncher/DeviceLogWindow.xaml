@@ -1,0 +1,83 @@
+<!-- A device's own log (logcat), live, in a window of its own: every app's lines and Android's, whether or not the
+     dashboard runs an app there. One per device. DataContext is the DeviceLogViewModel. -->
+<Window x:Class="RepoNLauncher.DeviceLogWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:conv="clr-namespace:RepoNLauncher.Converters"
+        xmlns:controls="clr-namespace:RepoNLauncher.Controls"
+        Title="Phone log - Repo'N'Launcher" Height="760" Width="1100" MinWidth="640" MinHeight="320"
+        WindowStartupLocation="Manual"
+        Background="{DynamicResource Bg.App}"
+        FontFamily="{StaticResource Font.Mono}"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Window.Resources>
+        <conv:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibility"/>
+
+        <Style x:Key="SectionLabel" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{DynamicResource Bg.Elevated}" BorderBrush="{DynamicResource Border.Subtle}"
+                BorderThickness="0,0,0,1" Padding="14,8">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Clear" Style="{StaticResource Button.Secondary}"
+                            Command="{Binding ClearCommand}"
+                            ToolTip="Empty the window; the log carries on with the lines written from now"/>
+                    <Button Content="↻  Restart" Style="{StaticResource Button.Secondary}" Margin="8,0,14,0"
+                            Command="{Binding RestartCommand}"
+                            ToolTip="Read the log again from its latest lines, such as after the phone was plugged back in"/>
+                    <Button x:Name="NextScreenButton" Content="&#xE7F4;" Style="{StaticResource Button.Ghost}" Margin="0,0,2,0"
+                            ToolTip="Move to the next screen" AutomationProperties.Name="Move to the next screen"
+                            Click="NextScreen_Click"/>
+                    <controls:PinOnTopButton/>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Whether adb is reading the log -->
+                    <Rectangle Width="8" Height="8" VerticalAlignment="Center" ToolTip="{Binding StateText}">
+                        <Rectangle.Style>
+                            <Style TargetType="Rectangle">
+                                <Setter Property="Fill" Value="{DynamicResource Text.Muted}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                                        <Setter Property="Fill" Value="{DynamicResource Success}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Rectangle.Style>
+                    </Rectangle>
+                    <TextBlock Text="{Binding Device.Model}" FontWeight="SemiBold" FontSize="14" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="Phone log" Foreground="{DynamicResource Text.Secondary}" FontSize="14" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Device.Serial}" Foreground="{DynamicResource Text.Muted}" FontSize="12"
+                               Margin="10,1,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Which lines show: a level and up, and only those with some text -->
+        <controls:WrapToolbar DockPanel.Dock="Top" Margin="14,12,14,0">
+            <TextBlock Text="LEVEL" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <ComboBox Width="130" Height="32" ItemsSource="{Binding Levels}" SelectedItem="{Binding Level}" Margin="0,0,20,0"
+                      AutomationProperties.Name="Lowest level shown"
+                      ToolTip="Shows lines at this level and above: Warning shows warnings and errors"/>
+            <TextBlock Text="SHOW ONLY" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <Grid Width="320">
+                <TextBox x:Name="FilterBox" FontFamily="{StaticResource Font.Mono}" VerticalAlignment="Center"
+                         Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged, Delay=250}"
+                         AutomationProperties.Name="Show only lines with"
+                         ToolTip="Shows only the lines with this, ignoring case: an app's tag (flutter), its package name, or a word"/>
+                <TextBlock Text="Lines with… (e.g. flutter)" Foreground="{DynamicResource Text.Muted}" FontSize="12.5"
+                           VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False"
+                           Visibility="{Binding Text, ElementName=FilterBox, Converter={StaticResource StringNotEmptyToVisibility}, ConverterParameter=Invert}"/>
+            </Grid>
+        </controls:WrapToolbar>
+
+        <controls:RunConsole x:Name="LogOutput" CanPopOut="False" CanType="False" ColorsLogLevels="True" Margin="14,12,14,14"/>
+    </DockPanel>
+</Window>

@@ -100,6 +100,9 @@ The files aren't code-signed yet, so Windows may warn before the first run: choo
     - It asks before replacing anything with the same name, and **Stop** cancels a copy and removes what it left half copied.
     - Files dropped on the Phone screen's buttons go straight to the phone's Download folder.
   - **Console:** the Run console of the app the dashboard runs on the device, in a window of its own with that device's tab open, so its output, **Hot reload** and **Stop** are beside the phone.
+    - With nothing run on the device from the dashboard, it opens the **phone log** instead: the device's own log (logcat), live, with every app's lines and Android's, an app started on the phone itself too. Right-click **Console** for the phone log at any time.
+    - It starts with the log's recent lines, so a crash that just happened is there. Errors show in red and warnings in yellow. **Level** hides the lines below it (Warning shows warnings and errors), and **Show only** keeps the lines with some text, such as an app's tag (`flutter`) or package name. Search, copy and Jump to present work as in the Run console.
+    - It keeps the latest 20,000 lines. **Clear** empties it. When the phone is unplugged the log stops; **Restart** reads it again, and waits for the phone to be plugged back in if it isn't yet.
   - After each screenshot or recording, the file is shown under the buttons to open or find in its folder.
 - **Android emulators.** The phone button in the Phone screen's header, **Emulators…** in a Flutter project's Run tab, or **Settings > Emulators** lists the emulators on this PC. A started emulator joins the Phone screen and Flutter device lists under its own name, such as Medium Phone API 36.1, rather than the "sdk gphone64 x86 64" Android gives every emulator.
   - **Start** opens one in its own window; **Shut down** closes a running one.
