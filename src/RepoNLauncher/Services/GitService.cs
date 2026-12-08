@@ -39,6 +39,23 @@ public interface IGitService
     /// <summary>The remote a new branch is published to: origin, else the first remote; null when the repo has none.</summary>
     Task<string?> GetPublishRemoteAsync(string path, CancellationToken ct = default);
 
+    /// <summary>The folder of the git repo <paramref name="path"/> is in (itself, or a folder above); null when it's in none.</summary>
+    Task<string?> GetRepoRootAsync(string path, CancellationToken ct = default);
+
+    /// <summary>The branch checked out, even one with no commits yet; null when HEAD is detached.</summary>
+    Task<string?> GetBranchNameAsync(string path, CancellationToken ct = default);
+
+    /// <summary>Whether the current branch has a commit yet; a repo just made with git init has none.</summary>
+    Task<bool> HasCommitsAsync(string path, CancellationToken ct = default);
+
+    /// <summary>Makes the folder a git repo. Its first branch is the one git is set to start with, else main.</summary>
+    Task<GitPullResult> InitAsync(string path, CancellationToken ct = default);
+
+    /// <summary>Each remote's name and the URL it fetches from.</summary>
+    Task<Dictionary<string, string>> GetRemotesAsync(string path, CancellationToken ct = default);
+
+    Task<GitPullResult> AddRemoteAsync(string path, string name, string url, CancellationToken ct = default);
+
     /// <summary>The branch the current one pulls from, such as origin/main; null when it has none.</summary>
     Task<string?> GetUpstreamAsync(string path, CancellationToken ct = default);
 
@@ -246,6 +263,56 @@ public class GitService : IGitService
         var remotes = result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return remotes.Contains("origin") ? "origin" : remotes.FirstOrDefault();
     }
+
+    public async Task<string?> GetRepoRootAsync(string path, CancellationToken ct = default)
+    {
+        var result = await _runner.RunCaptureAsync(path, "git", ["rev-parse", "--show-toplevel"], ct);
+        var root = result.StdOut.Trim();
+        if (result.ExitCode != 0 || root.Length == 0) return null;
+        // git answers with forward slashes: C:/Users/me/app.
+        try { return Path.GetFullPath(root); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+    }
+
+    // rev-parse --abbrev-ref says HEAD until the first commit; symbolic-ref already knows the branch's name.
+    public async Task<string?> GetBranchNameAsync(string path, CancellationToken ct = default)
+    {
+        var result = await _runner.RunCaptureAsync(path, "git", ["symbolic-ref", "--quiet", "--short", "HEAD"], ct);
+        var branch = result.StdOut.Trim();
+        return result.ExitCode == 0 && branch.Length > 0 ? branch : null;
+    }
+
+    public async Task<bool> HasCommitsAsync(string path, CancellationToken ct = default) =>
+        (await _runner.RunCaptureAsync(path, "git", ["rev-parse", "--verify", "--quiet", "HEAD"], ct)).ExitCode == 0;
+
+    // GitHub, like git's own hint, starts repos on main; someone who set init.defaultBranch for themselves gets theirs.
+    // Only their own (global) setting counts: the Git for Windows installer puts master in the system-wide config,
+    // which says nothing about what the user wants. Setting HEAD afterwards rather than git init --initial-branch
+    // also works with a git from before 2.28.
+    public async Task<GitPullResult> InitAsync(string path, CancellationToken ct = default)
+    {
+        var configured = await _runner.RunCaptureAsync(path, "git", ["config", "--global", "--get", "init.defaultBranch"], ct);
+        var init = await _runner.RunCaptureAsync(path, "git", ["init"], ct);
+        if (init.ExitCode != 0 || configured.StdOut.Trim().Length > 0) return BuildResult(init);
+        return BuildResult(await _runner.RunCaptureAsync(path, "git", ["symbolic-ref", "HEAD", "refs/heads/main"], ct));
+    }
+
+    public async Task<Dictionary<string, string>> GetRemotesAsync(string path, CancellationToken ct = default)
+    {
+        // "origin\thttps://github.com/me/app.git (fetch)", then the same with (push).
+        var result = await _runner.RunCaptureAsync(path, "git", ["remote", "-v"], ct);
+        var remotes = new Dictionary<string, string>();
+        foreach (var line in result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = line.Split('\t', 2);
+            if (parts.Length == 2 && parts[1].EndsWith(" (fetch)", StringComparison.Ordinal))
+                remotes.TryAdd(parts[0], parts[1][..^" (fetch)".Length]);
+        }
+        return remotes;
+    }
+
+    public async Task<GitPullResult> AddRemoteAsync(string path, string name, string url, CancellationToken ct = default) =>
+        BuildResult(await _runner.RunCaptureAsync(path, "git", ["remote", "add", name, url], ct));
 
     public async Task<string> GetCurrentBranchAsync(string path, CancellationToken ct = default)
     {

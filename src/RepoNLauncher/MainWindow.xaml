@@ -522,6 +522,25 @@
                                 <TextBlock Text="{Binding Path}" Foreground="{DynamicResource Text.Muted}" FontFamily="{StaticResource Font.Mono}"
                                            FontSize="11.5" Margin="0,4,0,18" TextWrapping="Wrap"/>
 
+                                <!-- A folder that isn't a git repo, or a repo with no GitHub remote: offered a repo on GitHub -->
+                                <Border Background="{DynamicResource Bg.PanelAlt}" BorderBrush="{DynamicResource Border.Subtle}" BorderThickness="1"
+                                        CornerRadius="0" Padding="14,10" Margin="0,0,0,18"
+                                        Visibility="{Binding NotOnGitHubText, Converter={StaticResource StringNotEmptyToVisibility}}">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Margin="12,0,0,0" Padding="12,5"
+                                                Click="CreateGitHubRepo_Click" AutomationProperties.Name="Create GitHub repo"
+                                                ToolTip="Create a repo for this project on GitHub and push it there. A folder that isn't a git repo is made one first.">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Data="{StaticResource GitHubMark}" Fill="{DynamicResource Text.OnAccent}" Width="13" Height="13"
+                                                      Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <TextBlock Text="Create GitHub repo…" Foreground="{DynamicResource Text.OnAccent}" FontWeight="SemiBold"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <TextBlock Text="{Binding NotOnGitHubText}" Foreground="{DynamicResource Text.Secondary}" FontSize="12.5"
+                                                   TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                </Border>
+
                                 <Grid Margin="0,0,0,18">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>

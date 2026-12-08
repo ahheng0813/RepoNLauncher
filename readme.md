@@ -56,6 +56,7 @@ The files aren't code-signed yet, so Windows may warn before the first run: choo
   - **Push:** shown while the current branch has commits that its remote branch doesn't, such as ones you just committed or merged in. Until you push, they're only on this PC, even though **Commits** lists them.
   - **Merge from:** the branch **Fetch Latest** merges in after pulling. Pick one and press **Update default** to keep it, or **Merge now** to merge it just once.
   - **Create Pull Request:** from the current branch, or another picked under **From** (one on this PC or one only GitHub has), with the title and description filled in from its commits. A branch GitHub doesn't have yet, or is missing commits of, is pushed first.
+  - **Create GitHub repo…:** shown for a project that isn't on GitHub yet: a folder that isn't a git repo, or a repo with no GitHub remote. Pick the owner (your account or one of your organizations), name, description and **Private** or **Public**. A folder that isn't a git repo is made one first, and a repo with nothing committed gets everything in it committed as "Initial commit", with a `.gitignore` for the project type (build output, packages and `.env` files) when it has none. The new repo is added as the `origin` remote (or `github` when `origin` points elsewhere) and the current branch is pushed to it.
 - **Changes.** Changed files with diffs. Commit, discard, stash, and resolve merge conflicts.
 - **Commits.** Recent history.
 - **Run.** Starts the project with a live console: `flutter run` on a device, `dotnet run`, or your own command. **Choose file…** builds the command from a script.
@@ -133,7 +134,7 @@ The files aren't code-signed yet, so Windows may warn before the first run: choo
 
 ## GitHub sign-in
 
-Optional: only **Repos on this PC**, **Clone from GitHub** and **Create Pull Request** use it.
+Optional: only **Repos on this PC**, **Clone from GitHub**, **Create Pull Request** and **Create GitHub repo…** use it.
 
 - **Sign in with browser** uses the GitHub sign-in Git already has, or opens GitHub in your browser.
 - **Token:** paste a personal access token with the `repo` scope.

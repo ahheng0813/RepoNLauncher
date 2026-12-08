@@ -63,6 +63,18 @@ public interface IGitHubService
     /// <summary>Opens a pull request from <paramref name="head"/> into <paramref name="baseBranch"/>; both are branches of this repo.</summary>
     Task<GitHubPullRequest> CreatePullRequestAsync(
         string owner, string name, string head, string baseBranch, string title, string body, bool draft, CancellationToken ct);
+
+    /// <summary>
+    /// The organizations the account belongs to, by login. Empty when there are none or the sign-in can't list them
+    /// (a token without the read:org scope may not).
+    /// </summary>
+    Task<IReadOnlyList<string>> GetMyOrganizationsAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Makes an empty repository: the account's own when <paramref name="organization"/> is null, else the organization's.
+    /// GitHub turns characters a name can't have into dashes; the result says the name it got.
+    /// </summary>
+    Task<GitHubRepoListing> CreateRepoAsync(string? organization, string name, string description, bool isPrivate, CancellationToken ct);
 }
 
 public class GitHubService : IGitHubService
@@ -219,9 +231,62 @@ public class GitHubService : IGitHubService
                 throw new GitHubException($"GitHub can't find {owner}/{name} for {Login}.");
             // GitHub explains what's wrong: a pull request is already open, no commits between the branches...
             case HttpStatusCode.UnprocessableEntity:
-                throw new GitHubException(await ValidationMessageAsync(response, ct));
+                throw new GitHubException(await ValidationMessageAsync(response, "GitHub didn't accept the pull request.", ct));
         }
         return PullRequestOf(await ReadJsonAsync(response, ct));
+    }
+
+    public async Task<IReadOnlyList<string>> GetMyOrganizationsAsync(CancellationToken ct)
+    {
+        try
+        {
+            return (await GetAllPagesAsync("user/orgs", ct))
+                .Select(org => org.TryGetProperty("login", out var login) ? login.GetString() : null)
+                .OfType<string>()
+                .Order(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        // Signed out meanwhile has already been dealt with; anything else just leaves the account's own.
+        catch (GitHubException) when (_token != null)
+        {
+            return [];
+        }
+    }
+
+    public async Task<GitHubRepoListing> CreateRepoAsync(
+        string? organization, string name, string description, bool isPrivate, CancellationToken ct)
+    {
+        var token = _token ?? throw new GitHubException("Sign in to GitHub first.");
+        var json = JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["name"] = name,
+            ["description"] = description,
+            ["private"] = isPrivate,
+            // Empty, with no readme, license or .gitignore, so the project's own first commit can be pushed straight in.
+            ["auto_init"] = false,
+        });
+        var path = organization == null ? "user/repos" : $"orgs/{Uri.EscapeDataString(organization)}/repos";
+        var owner = organization ?? Login;
+        using var response = await SendAsync(HttpMethod.Post, path, token, ct,
+            () => new StringContent(json, Encoding.UTF8, "application/json"));
+        ThrowIfSignedOut(response);
+        switch (response.StatusCode)
+        {
+            case HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests when IsRateLimited(response):
+                throw new GitHubException("GitHub's hourly request limit is used up. Try again later.");
+            // A token without the repo scope, an organization that doesn't let members make repos, or one that
+            // blocks the app Git signs in through: GitHub's own words say which.
+            case HttpStatusCode.Forbidden:
+                throw new GitHubException(await MessageOfAsync(response, ct) is { } why
+                    ? $"GitHub won't let this sign-in create repos for {owner}: {why}"
+                    : $"GitHub won't let this sign-in create repos for {owner}. A token needs the repo scope.");
+            case HttpStatusCode.NotFound:
+                throw new GitHubException($"GitHub can't find {owner}, or {Login} can't create repos there.");
+            // Most often the name is taken: "name already exists on this account".
+            case HttpStatusCode.UnprocessableEntity:
+                throw new GitHubException(await ValidationMessageAsync(response, "GitHub didn't accept the repo.", ct));
+        }
+        return ListingOf(await ReadJsonAsync(response, ct));
     }
 
     private static string RepoPath(string owner, string name) => $"repos/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(name)}";
@@ -279,8 +344,21 @@ public class GitHubService : IGitHubService
         throw new GitHubException("GitHub no longer accepts your sign-in. Sign in again.");
     }
 
+    // {"message":"Resource not accessible by personal access token", ...}
+    private static async Task<string?> MessageOfAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            return document.RootElement.TryGetProperty("message", out var message) && message.GetString() is { Length: > 0 } text
+                ? text
+                : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
     // {"message":"Validation Failed","errors":[{"message":"A pull request already exists for owner:branch."}]}
-    private static async Task<string> ValidationMessageAsync(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<string> ValidationMessageAsync(HttpResponseMessage response, string fallback, CancellationToken ct)
     {
         try
         {
@@ -296,7 +374,7 @@ public class GitHubService : IGitHubService
             if (root.TryGetProperty("message", out var message) && message.GetString() is { Length: > 0 } text) return $"GitHub said: {text}";
         }
         catch (JsonException) { }
-        return "GitHub didn't accept the pull request.";
+        return fallback;
     }
 
     // The login the token belongs to, or null when GitHub rejects the token.

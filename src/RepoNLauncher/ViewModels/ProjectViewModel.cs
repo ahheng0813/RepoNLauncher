@@ -418,8 +418,7 @@ public partial class ProjectViewModel : ObservableObject
                 PublishRemote = await _git.GetPublishRemoteAsync(Path);
                 await LoadBranchesAsync();
                 // A remote may have been added or changed since.
-                OnPropertyChanged(nameof(GitHubToolTip));
-                OpenInGitHubCommand.NotifyCanExecuteChanged();
+                NotifyGitHubRemoteChanged();
             }
         }
         finally
@@ -1749,10 +1748,25 @@ public partial class ProjectViewModel : ObservableObject
 
     public string GitHubToolTip => GitHubUrl ?? "This repo has no GitHub remote, so it isn't on GitHub";
 
+    /// <summary>The repo has a GitHub remote, so its GitHub page can be opened.</summary>
+    public bool IsOnGitHub => GitHubUrl != null;
+
+    /// <summary>Why the project isn't on GitHub, for the Overview's offer to create a repo there; empty when it is.</summary>
+    public string NotOnGitHubText => IsOnGitHub ? string.Empty
+        : _git.IsGitRepo(Path) ? "Not on GitHub yet: this repo has no GitHub remote."
+        : "Not on GitHub yet: this folder isn't a git repo.";
+
     [RelayCommand(CanExecute = nameof(IsOnGitHub))]
     private void OpenInGitHub() => OpenUrl(GitHubUrl);
 
-    private bool IsOnGitHub() => GitHubUrl != null;
+    private void NotifyGitHubRemoteChanged()
+    {
+        OnPropertyChanged(nameof(GitHubUrl));
+        OnPropertyChanged(nameof(GitHubToolTip));
+        OnPropertyChanged(nameof(IsOnGitHub));
+        OnPropertyChanged(nameof(NotOnGitHubText));
+        OpenInGitHubCommand.NotifyCanExecuteChanged();
+    }
 
     [RelayCommand]
     public void OpenInExplorer()
@@ -1829,6 +1843,22 @@ public partial class ProjectViewModel : ObservableObject
     /// <summary>The Create pull request dialog's view model, starting from this project's current branch.</summary>
     public CreatePullRequestViewModel NewPullRequest((string Owner, string Name) repo, IGitHubService gitHub) =>
         new(Path, Branch, repo, _git, gitHub);
+
+    /// <summary>The Create GitHub repo dialog's view model, named after the project.</summary>
+    public CreateGitHubRepoViewModel NewGitHubRepo(IGitHubService gitHub) => new(Path, Name, Kind, _git, gitHub);
+
+    /// <summary>
+    /// After the Create GitHub repo dialog made one: the folder may have just become a git repo with its first commit,
+    /// so everything git shows is loaded again.
+    /// </summary>
+    public async Task GitHubRepoCreatedAsync(string message)
+    {
+        NotifyGitHubRemoteChanged();
+        await RefreshStatusAsync();
+        StatusMessage = message;
+        await LoadChangesAsync();
+        await LoadCommitsAsync();
+    }
 
     /// <summary>A URL button in the Run tab: the site, where the Open in picker says.</summary>
     [RelayCommand]

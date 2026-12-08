@@ -357,7 +357,8 @@ public partial class MainWindow : Window
         if (DataContext is not MainViewModel vm || vm.SelectedProject is not { } project) return;
         if (GitHubRemote.Find(project.Path) is not { } repo)
         {
-            project.StatusMessage = "This repo isn't on GitHub (it has no GitHub remote), so there's nowhere to open a pull request.";
+            project.StatusMessage = "This repo isn't on GitHub (it has no GitHub remote), so there's nowhere to open a pull request. " +
+                                    "Create GitHub repo… puts it there.";
             return;
         }
 
@@ -367,6 +368,15 @@ public partial class MainWindow : Window
         project.StatusMessage = $"Opened pull request #{created.Number}: {created.Title}";
         Process.Start(new ProcessStartInfo(created.Url) { UseShellExecute = true });
         _ = project.RefreshStatusAsync();
+    }
+
+    // For a project not on GitHub yet. Creating the repo needs the GitHub sign-in; the dialog asks for it.
+    private async void CreateGitHubRepo_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || vm.SelectedProject is not { } project || project.IsOnGitHub) return;
+
+        var dialog = new CreateGitHubRepoWindow(project.NewGitHubRepo(vm.GitHub.Service), vm.GitHub.Service) { Owner = this };
+        if (dialog.ShowDialog() == true && dialog.ViewModel.Result is { } message) await project.GitHubRepoCreatedAsync(message);
     }
 
     // Re-list devices whenever the picker opens, so a phone plugged in a moment ago is already there.
