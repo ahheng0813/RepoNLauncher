@@ -9,6 +9,9 @@ public class DashboardConfig
     /// <summary>Folder paths of the project-list sections the user collapsed; every other section starts expanded.</summary>
     public List<string> CollapsedGroups { get; set; } = new();
 
+    /// <summary>The order picked above the project list.</summary>
+    public ProjectSort ProjectSort { get; set; } = ProjectSort.Name;
+
     public List<OpenWithApp> OpenWithApps { get; set; } = new();
 
     /// <summary>

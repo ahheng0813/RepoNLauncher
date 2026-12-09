@@ -433,6 +433,52 @@
                        HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,-8,0,0"/>
             <Border Grid.Column="0" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Subtle}"
                     BorderThickness="1" Margin="0,0,12,0" Padding="6,12,6,6">
+                <DockPanel>
+                <!-- Search: narrows the list to the projects with every word typed in their name, kind or a section's name.
+                     Enter shows the first one found, Esc clears it; Ctrl+F comes here from anywhere in the window. -->
+                <Grid DockPanel.Dock="Top" Margin="2,0,2,0">
+                    <TextBox x:Name="ProjectSearchBox" Text="{Binding ProjectSearch, UpdateSourceTrigger=PropertyChanged}"
+                             Padding="28,6,28,6" AutomationProperties.Name="Search projects">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Escape" Command="{Binding ClearProjectSearchCommand}"/>
+                            <KeyBinding Key="Enter" Command="{Binding OpenFirstSearchMatchCommand}"/>
+                        </TextBox.InputBindings>
+                    </TextBox>
+                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource Text.Muted}"
+                               VerticalAlignment="Center" HorizontalAlignment="Left" Margin="10,0,0,0" IsHitTestVisible="False"/>
+                    <TextBlock Text="Search (Ctrl+F)" Foreground="{DynamicResource Text.Muted}" FontSize="12"
+                               VerticalAlignment="Center" Margin="29,0,0,0" IsHitTestVisible="False">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ProjectSearch}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <Button Content="&#xE711;" Style="{StaticResource Button.Ghost}" FontSize="10" Padding="7,4"
+                            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0"
+                            ToolTip="Clear the search (Esc)" AutomationProperties.Name="Clear the search"
+                            Command="{Binding ClearProjectSearchCommand}"
+                            Visibility="{Binding ProjectSearch, Converter={StaticResource StringNotEmptyToVisibility}}"/>
+                </Grid>
+                <!-- How many projects there are, or the search found; and the order -->
+                <DockPanel DockPanel.Dock="Top" Margin="2,6,2,6">
+                    <ComboBox DockPanel.Dock="Right" Width="122" Height="28" FontSize="11.5" ItemsSource="{Binding ProjectSortOptions}"
+                              SelectedValuePath="Value" SelectedValue="{Binding ProjectSort}"
+                              ToolTip="The order of the project list" AutomationProperties.Name="Sort projects"/>
+                    <TextBlock DockPanel.Dock="Right" Text="Sort" Foreground="{DynamicResource Text.Muted}" FontSize="11.5"
+                               VerticalAlignment="Center" Margin="8,0,6,0"/>
+                    <TextBlock Text="{Binding ProjectCountText}" Foreground="{DynamicResource Text.Muted}" FontSize="11.5"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+                <Grid>
+                <TextBlock Text="No project matches the search." Foreground="{DynamicResource Text.Muted}" FontSize="12"
+                           TextWrapping="Wrap" Margin="8,10,8,0" HorizontalAlignment="Center"
+                           Visibility="{Binding HasNoSearchMatches, Converter={StaticResource BoolToVisibility}}"/>
                 <TreeView ItemsSource="{Binding ProjectTree}" Background="Transparent" BorderThickness="0" Padding="0"
                           ItemContainerStyleSelector="{StaticResource ProjectTreeItemStyle}"
                           SelectedItemChanged="ProjectTree_SelectedItemChanged"
@@ -477,8 +523,14 @@
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,8,0"/>
                                         <TextBlock Style="{StaticResource KindTag}" VerticalAlignment="Center"/>
                                     </WrapPanel>
-                                    <TextBlock Text="{Binding Branch}" FontSize="11" Foreground="{DynamicResource Text.Secondary}"
-                                               FontFamily="{StaticResource Font.Mono}"/>
+                                    <DockPanel>
+                                        <!-- Only in the Last commit order, so the order explains itself -->
+                                        <TextBlock x:Name="CommitAge" DockPanel.Dock="Right" Text="{Binding LastCommitAge}" FontSize="11"
+                                                   Foreground="{DynamicResource Text.Muted}" Margin="8,0,0,0" Visibility="Collapsed"
+                                                   ToolTip="{Binding LastCommitToolTip}"/>
+                                        <TextBlock Text="{Binding Branch}" FontSize="11" Foreground="{DynamicResource Text.Secondary}"
+                                                   FontFamily="{StaticResource Font.Mono}" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
                                     <TextBlock Text="{Binding StatusMessage}" FontSize="10.5" Foreground="{DynamicResource Cyan}"
                                                TextWrapping="Wrap" Margin="0,3,0,0"
                                                Visibility="{Binding StatusMessage, Converter={StaticResource StringNotEmptyToVisibility}}"/>
@@ -495,9 +547,17 @@
                                             CommandParameter="{Binding}"/>
                                 </StackPanel>
                             </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding DataContext.ProjectSort, RelativeSource={RelativeSource AncestorType=Window}}"
+                                             Value="LastCommit">
+                                    <Setter TargetName="CommitAge" Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </TreeView.Resources>
                 </TreeView>
+                </Grid>
+                </DockPanel>
             </Border>
 
             <!-- Detail -->

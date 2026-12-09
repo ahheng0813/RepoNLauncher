@@ -38,6 +38,12 @@ public partial class MainWindow : Window
         InitializeComponent();
         InputBindings.Add(new KeyBinding(new CommunityToolkit.Mvvm.Input.RelayCommand(() => OpenSettings(SettingsPage.DateAndTime)),
             Key.OemComma, ModifierKeys.Control));
+        // The run console takes Ctrl+F for its own search while the focus is in it.
+        InputBindings.Add(new KeyBinding(new CommunityToolkit.Mvvm.Input.RelayCommand(() =>
+        {
+            ProjectSearchBox.Focus();
+            ProjectSearchBox.SelectAll();
+        }), Key.F, ModifierKeys.Control));
         // The phone panel made the default layout wider; never open larger than the screen.
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);

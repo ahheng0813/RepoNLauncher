@@ -223,6 +223,51 @@ public partial class ProjectViewModel : ObservableObject
     private int _behind;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _statusMessage = string.Empty;
+
+    /// <summary>When the checked-out branch's newest commit was made, for the project list's Last commit order; null
+    /// before it's read, and when there's none.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LastCommitAge), nameof(LastCommitToolTip))]
+    private DateTimeOffset? _lastCommitDate;
+
+    /// <summary>How long ago <see cref="LastCommitDate"/> was, short enough for the project list: "3d ago".</summary>
+    public string LastCommitAge => LastCommitDate is { } date ? ShortAgo(DateTimeOffset.Now - date) : string.Empty;
+
+    public string? LastCommitToolTip => LastCommitDate is { } date ? $"Last commit {DateTimeDisplay.DateAndTime(date)}" : null;
+
+    /// <summary>The age is worked out when it's read, so the list asks again when it rebuilds.</summary>
+    public void RefreshLastCommitAge() => OnPropertyChanged(nameof(LastCommitAge));
+
+    private static string ShortAgo(TimeSpan age) => age switch
+    {
+        { TotalMinutes: < 1 } => "just now",
+        { TotalHours: < 1 } => $"{(int)age.TotalMinutes}m ago",
+        { TotalDays: < 1 } => $"{(int)age.TotalHours}h ago",
+        { TotalDays: < 31 } => $"{(int)age.TotalDays}d ago",
+        { TotalDays: < 365 } => $"{(int)(age.TotalDays / 30)}mo ago",
+        _ => $"{(int)(age.TotalDays / 365)}y ago",
+    };
+
+    private Task? _lastCommitDateLoad;
+    private static readonly SemaphoreSlim LastCommitReads = new(6);
+
+    /// <summary>Reads <see cref="LastCommitDate"/> once; loading the commits keeps it current after that.</summary>
+    public Task EnsureLastCommitDateAsync() => _lastCommitDateLoad ??= LoadLastCommitDateAsync();
+
+    private async Task LoadLastCommitDateAsync()
+    {
+        if (!_git.IsGitRepo(Path)) return;
+        await LastCommitReads.WaitAsync();
+        try
+        {
+            LastCommitDate = (await _git.GetCommitsAsync(Path, "HEAD", 0, 1)).FirstOrDefault()?.Date;
+        }
+        finally
+        {
+            LastCommitReads.Release();
+        }
+    }
+
     /// <summary>The device Run starts the app on. Picking one that has a run's tab shows that tab.</summary>
     [ObservableProperty] private DeviceInfo? _selectedDevice;
 
@@ -734,6 +779,8 @@ public partial class ProjectViewModel : ObservableObject
             _commitsSearchedFor = search;
             // git log lists the commit it starts from first, so the later pages carry on from this HEAD.
             _commitsFrom = search.Length > 0 ? null : commits.FirstOrDefault()?.Hash;
+            // After a commit, pull or branch switch, so the Last commit order moves the project.
+            if (search.Length == 0) LastCommitDate = commits.FirstOrDefault()?.Date;
             _hasMoreCommits = _commitsFrom != null && commits.Count == count;
             Commits.Clear();
             foreach (var c in commits) Commits.Add(c);

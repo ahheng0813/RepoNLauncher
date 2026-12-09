@@ -56,6 +56,54 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _isFetchingAll;
     [ObservableProperty] private string _globalStatus = string.Empty;
 
+    /// <summary>What's typed in the project list's search box; see <see cref="ProjectListView"/> for what it finds.</summary>
+    [ObservableProperty] private string _projectSearch = string.Empty;
+
+    /// <summary>The project list's order, picked above it and kept in the config.</summary>
+    [ObservableProperty] private ProjectSort _projectSort;
+
+    public IReadOnlyList<ProjectSortOption> ProjectSortOptions => ProjectSortOption.All;
+
+    /// <summary>Under the search box: how many projects there are, or how many of them the search found.</summary>
+    [ObservableProperty] private string _projectCountText = string.Empty;
+
+    [ObservableProperty] private bool _hasNoSearchMatches;
+
+    // Coalesces the commit dates coming in (all of them when Last commit is picked, one after a commit) into one re-sort.
+    private readonly System.Windows.Threading.DispatcherTimer _resortTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
+
+    partial void OnProjectSearchChanged(string value) => RebuildProjectTree();
+
+    partial void OnProjectSortChanged(ProjectSort value)
+    {
+        if (_config.ProjectSort != value)
+        {
+            _config.ProjectSort = value;
+            PersistConfig();
+        }
+        RebuildProjectTree();
+    }
+
+    [RelayCommand]
+    private void ClearProjectSearch() => ProjectSearch = string.Empty;
+
+    /// <summary>Enter in the search box: shows the first project the list shows.</summary>
+    [RelayCommand]
+    private void OpenFirstSearchMatch()
+    {
+        if (FirstProject(ProjectTree) is { } project) SelectedProject = project;
+    }
+
+    private static ProjectViewModel? FirstProject(IEnumerable<object> items)
+    {
+        foreach (var item in items)
+        {
+            if (item is ProjectViewModel project) return project;
+            if (item is ProjectGroupViewModel group && FirstProject(group.Children) is { } inGroup) return inGroup;
+        }
+        return null;
+    }
+
     partial void OnSelectedProjectChanged(ProjectViewModel? oldValue, ProjectViewModel? newValue)
     {
         if (oldValue != null) oldValue.IsSelected = false;
@@ -137,7 +185,14 @@ public partial class MainViewModel : ObservableObject
             ThemeService.Choice, SaveTheme);
         CloneRepos = new CloneReposViewModel(GitHub, git, IsOnDashboard, paths => AddProjectsFrom("Clone from GitHub", paths),
             () => _config.Projects.Select(p => p.Path), DefaultCloneFolder(), SaveCloneFolder);
+        _resortTimer.Tick += (_, _) =>
+        {
+            _resortTimer.Stop();
+            RebuildProjectTree();
+        };
         LoadProjectsFromConfig();
+        // After the projects are in, so picking Last commit reads their dates; Name, the default, changes nothing.
+        ProjectSort = Enum.IsDefined(_config.ProjectSort) ? _config.ProjectSort : ProjectSort.Name;
         foreach (var app in _config.OpenWithApps) OpenWithApps.Add(app);
 
         _ = gitHub.VerifySavedSignInAsync();
@@ -208,14 +263,36 @@ public partial class MainViewModel : ObservableObject
         RebuildProjectTree();
     }
 
-    // Called after any change to the project or scan-folder lists. Project view models are reused, so a project's
-    // state (selection, running app, status) carries over; sections keep their collapsed state via the config.
+    // Called after any change to the project or scan-folder lists, the search or the order. Project view models are
+    // reused, so a project's state (selection, running app, status) carries over; sections keep their collapsed state
+    // via the config.
     private void RebuildProjectTree()
     {
+        _resortTimer.Stop();
+        var addedIndex = _config.Projects.Select((info, i) => (info, i)).ToDictionary(x => x.info, x => x.i);
+        var view = new ProjectListView(ProjectSort, ProjectSearch, p => addedIndex.GetValueOrDefault(p.Info, -1));
         var collapsed = new HashSet<string>(_config.CollapsedGroups, StringComparer.OrdinalIgnoreCase);
+        // A search opens every section, so nothing it finds is hidden in a closed one; opening or closing them then
+        // isn't saved, and they're back as they were once the search is cleared.
+        Func<string, bool> isExpanded = view.IsSearching ? _ => true : path => !collapsed.Contains(path);
+        Action<ProjectGroupViewModel> expandedChanged = view.IsSearching ? _ => { } : OnGroupExpandedChanged;
+
         ProjectTree.Clear();
-        foreach (var item in ProjectTreeBuilder.Build(Projects, _config.ScanFolders, path => !collapsed.Contains(path), OnGroupExpandedChanged))
+        foreach (var item in ProjectTreeBuilder.Build(Projects, _config.ScanFolders, isExpanded, expandedChanged, view))
             ProjectTree.Add(item);
+
+        var shown = ProjectTree.Sum(item => item is ProjectGroupViewModel group ? group.RepoCount : 1);
+        ProjectCountText = view.IsSearching
+            ? $"{shown} of {Projects.Count}"
+            : Projects.Count == 1 ? "1 project" : $"{Projects.Count} projects";
+        HasNoSearchMatches = view.IsSearching && shown == 0;
+
+        if (ProjectSort != ProjectSort.LastCommit) return;
+        foreach (var project in Projects)
+        {
+            _ = project.EnsureLastCommitDateAsync();
+            project.RefreshLastCommitAge();
+        }
     }
 
     private void OnGroupExpandedChanged(ProjectGroupViewModel group)
@@ -257,6 +334,11 @@ public partial class MainViewModel : ObservableObject
         project.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ProjectViewModel.IsChecked)) RefreshSectionCheckboxes(ProjectTree);
+            else if (e.PropertyName == nameof(ProjectViewModel.LastCommitDate) && ProjectSort == ProjectSort.LastCommit)
+            {
+                _resortTimer.Stop();
+                _resortTimer.Start();
+            }
         };
         return project;
     }

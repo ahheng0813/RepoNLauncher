@@ -9,6 +9,8 @@ namespace RepoNLauncher.ViewModels;
 /// Projects outside every scanned folder that share a parent folder with another such project get a top-level section
 /// for that folder too, built the same way; the rest stay at the top level. Each level lists its repos first, the
 /// folder's own repo leading, then its subsections.
+/// The sections come from every project, so searching doesn't reshape them: a search only leaves out the repos it
+/// doesn't find, and the sections left with none (see <see cref="ProjectListView"/>, which also sets the order).
 /// </summary>
 public static class ProjectTreeBuilder
 {
@@ -18,8 +20,10 @@ public static class ProjectTreeBuilder
         IEnumerable<ProjectViewModel> projects,
         IEnumerable<string> scanFolders,
         Func<string, bool> isExpanded,
-        Action<ProjectGroupViewModel> expandedChanged)
+        Action<ProjectGroupViewModel> expandedChanged,
+        ProjectListView? view = null)
     {
+        view ??= ProjectListView.Default;
         var all = projects.Select(p => (Project: p, Path: Normalize(p.Path))).ToList();
         var scanRoots = scanFolders.Select(Normalize).Where(r => r.Length > 0).ToList();
         var outsideScans = all.Where(p => !scanRoots.Any(r => IsSameOrUnder(p.Path, r))).ToList();
@@ -49,36 +53,50 @@ public static class ProjectTreeBuilder
             node.Repos.Add(project);
         }
 
-        var items = new List<object>(SortByName(loose));
-        items.AddRange(rootNodes.Values
-            .OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(n => ToGroup(n, isExpanded, expandedChanged)));
+        var items = new List<object>(view.Order(loose.Where(p => view.Shows(p, []))));
+        items.AddRange(view.Order(rootNodes.Values
+            .Select(n => ToGroup(n, [], view, isExpanded, expandedChanged))
+            .OfType<ProjectGroupViewModel>()));
         return items;
     }
 
-    private static ProjectGroupViewModel ToGroup(FolderNode node, Func<string, bool> isExpanded, Action<ProjectGroupViewModel> expandedChanged)
+    // Null when the search leaves the section with no repos.
+    private static ProjectGroupViewModel? ToGroup(FolderNode node, IReadOnlyList<string> outerNames, ProjectListView view,
+        Func<string, bool> isExpanded, Action<ProjectGroupViewModel> expandedChanged)
     {
         var name = node.Name;
-        var (repos, sections) = Split(node);
+        var (own, inSubfolders, sections) = Split(node);
         // A folder that only leads to one subsection adds a level without adding anything; show the two as one "outer / inner" section.
-        while (repos.Count == 0 && sections.Count == 1)
+        while (own.Count == 0 && inSubfolders.Count == 0 && sections.Count == 1)
         {
             node = sections[0];
             name = $"{name} / {node.Name}";
-            (repos, sections) = Split(node);
+            (own, inSubfolders, sections) = Split(node);
         }
 
-        var group = new ProjectGroupViewModel(name, node.Path, node.AllRepos().ToList(), isExpanded(node.Path), expandedChanged);
+        IReadOnlyList<string> names = [.. outerNames, name];
+        var repos = view.Order(own.Where(p => view.Shows(p, names)))
+            .Concat(view.Order(inSubfolders.Where(p => view.Shows(p, names))))
+            .ToList();
+        var subsections = sections
+            .Select(s => ToGroup(s, names, view, isExpanded, expandedChanged))
+            .OfType<ProjectGroupViewModel>()
+            .ToList();
+        if (repos.Count == 0 && subsections.Count == 0) return null;
+
+        // Only the repos shown count: the section's number and its checkbox are for what the list shows.
+        var shown = repos.Concat(subsections.SelectMany(s => s.Projects)).ToList();
+        var group = new ProjectGroupViewModel(name, node.Path, shown, isExpanded(node.Path), expandedChanged);
         foreach (var repo in repos)
             group.Children.Add(repo);
-        foreach (var section in sections.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase))
-            group.Children.Add(ToGroup(section, isExpanded, expandedChanged));
+        foreach (var subsection in view.Order(subsections))
+            group.Children.Add(subsection);
         return group;
     }
 
-    // A folder's contents as its section shows them: the folder's own repo when it is one, then those of single-repo
-    // subfolders by name, and the subfolders with enough repos to be sections of their own.
-    private static (List<ProjectViewModel> Repos, List<FolderNode> Sections) Split(FolderNode node)
+    // A folder's contents as its section shows them: the folder's own repo when it is one, the repos of single-repo
+    // subfolders, and the subfolders with enough repos to be sections of their own.
+    private static (List<ProjectViewModel> Own, List<ProjectViewModel> InSubfolders, List<FolderNode> Sections) Split(FolderNode node)
     {
         var inSubfolders = new List<ProjectViewModel>();
         var sections = new List<FolderNode>();
@@ -87,7 +105,7 @@ public static class ProjectTreeBuilder
             if (child.RepoCount >= 2) sections.Add(child);
             else inSubfolders.AddRange(child.AllRepos());
         }
-        return (SortByName(node.Repos).Concat(SortByName(inSubfolders)).ToList(), sections);
+        return (node.Repos, inSubfolders, sections);
     }
 
     // The parent folders that directly hold two or more of the given repos, such as the folder repos were cloned into
@@ -100,9 +118,6 @@ public static class ProjectTreeBuilder
             .Select(g => g.Key);
 
     private static string ParentFolder(string path) => Normalize(Path.GetDirectoryName(path) ?? "");
-
-    private static IEnumerable<ProjectViewModel> SortByName(IEnumerable<ProjectViewModel> projects) =>
-        projects.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase);
 
     private static string Normalize(string path) => path.Trim().Replace('/', Separator).TrimEnd(Separator);
 
