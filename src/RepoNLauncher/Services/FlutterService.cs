@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using RepoNLauncher.Models;
 
 namespace RepoNLauncher.Services;
@@ -52,6 +53,39 @@ public class FlutterService : IFlutterService
 
     public string BuildRunCommand(string deviceId) =>
         string.IsNullOrWhiteSpace(deviceId) ? "flutter run" : $"flutter run -d {deviceId}";
+
+    /// <summary>The device a flutter command of your own names: flutter run -d chrome, --device-id=emulator-5554.</summary>
+    public static readonly Regex DeviceArgument = new(@"(?:^|\s)(?:-d|--device-id)(?:=|\s+)[""']?(?<device>[^\s""']+)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    // The flutter commands that start or reach an app on one device: flutter run, drive, attach, and test (for
+    // integration tests). Also fvm flutter run, a path to flutter.bat, and flags of flutter's own first (flutter -v run).
+    private static readonly Regex DeviceCommand = new(
+        @"(?<=^|[\s&|(\\/""])flutter(?:\.bat|\.exe)?""?(?:\s+-{1,2}[\w-]+(?:=\S+)?)*\s+(?<verb>run|drive|attach|test)(?=\s|$|[&|)])",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// A command of your own, sent to the device picked: -d and the device go after each flutter run, drive or attach in it
+    /// (and flutter test of integration tests) that names no device of its own. Without them flutter picks a device
+    /// itself, or stops to ask which when there are several.
+    /// </summary>
+    public static string OnDevice(string command, string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId)) return command;
+        var device = StartCommandBuilder.Quote(deviceId);
+        return DeviceCommand.Replace(command, match =>
+        {
+            // Its arguments run to the next & or |, where cmd starts the next command.
+            var end = command.IndexOfAny(['&', '|'], match.Index + match.Length);
+            var arguments = command[(match.Index + match.Length)..(end < 0 ? command.Length : end)];
+            if (DeviceArgument.IsMatch(match.Value + arguments)) return match.Value;
+            // flutter test runs unit tests on this PC: only integration tests go to a device.
+            if (match.Groups["verb"].Value.Equals("test", StringComparison.OrdinalIgnoreCase)
+                && !arguments.Contains("integration_test", StringComparison.OrdinalIgnoreCase))
+                return match.Value;
+            return $"{match.Value} -d {device}";
+        });
+    }
 
     private class FlutterDeviceDto
     {

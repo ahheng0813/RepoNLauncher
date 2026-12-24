@@ -36,7 +36,12 @@ public static class StartCommandBuilder
 
         if (!Runners.TryGetValue(Path.GetExtension(file), out var runner)) return target;
         if (runner == Python) runner = Quote(PythonFor(projectPath));
-        return $"{runner} {target}";
+        var command = $"{runner} {target}";
+
+        // A file in a package gets the command that runs it as part of it (python -m app.server), when that command alone
+        // does it, so it also works copied to a terminal; otherwise Run works the rest out when it starts it.
+        var plan = RunPlanner.Plan(projectPath, command);
+        return plan.StandsAlone ? plan.Command : command;
     }
 
     /// <summary>The project kind a start file implies, or Unknown when it says nothing.</summary>
@@ -60,6 +65,6 @@ public static class StartCommandBuilder
     }
 
     // cmd.exe splits on spaces and gives & ( ) ^ and others special meaning, so quote any path using them.
-    private static string Quote(string path) =>
+    internal static string Quote(string path) =>
         path.All(c => char.IsLetterOrDigit(c) || c is '.' or '_' or '-' or '\\' or '/' or ':') ? path : $"\"{path}\"";
 }

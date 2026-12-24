@@ -80,10 +80,6 @@ public partial class ProjectViewModel : ObservableObject
     private static readonly Regex AnyInterfaceHost = new(@"^(https?://)(?:0\.0\.0\.0|\[::\]|\*|\+)(?=[:/]|$)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    // The device a flutter command of your own names: flutter run -d chrome, --device-id=emulator-5554.
-    private static readonly Regex DeviceArgument = new(@"(?:^|\s)(?:-d|--device-id)(?:=|\s+)[""']?(?<device>[^\s""']+)",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
     public static IReadOnlyList<ProjectKind> AllKinds { get; } = Enum.GetValues<ProjectKind>();
 
     private const int CommitSearchMax = 200;
@@ -1365,7 +1361,7 @@ public partial class ProjectViewModel : ObservableObject
     private DeviceInfo? DeviceFor(string? command)
     {
         if (Kind != ProjectKind.Flutter) return null;
-        if (command != null && DeviceArgument.Match(command) is { Success: true } match)
+        if (command != null && FlutterService.DeviceArgument.Match(command) is { Success: true } match)
         {
             var named = match.Groups["device"].Value;
             var device = Devices.FirstOrDefault(d => d.Id.Equals(named, StringComparison.OrdinalIgnoreCase))
@@ -1446,7 +1442,10 @@ public partial class ProjectViewModel : ObservableObject
                     ShowNote("Select a device before running.");
                     return;
                 }
-                command = customCommand ?? _flutter.BuildRunCommand(device!.Id);
+                // A command of your own goes to the device picked too, unless it names one itself.
+                command = customCommand == null ? _flutter.BuildRunCommand(device!.Id)
+                    : device == null ? customCommand
+                    : FlutterService.OnDevice(customCommand, device.Id);
                 break;
 
             case ProjectKind.DotNet:
@@ -1484,14 +1483,18 @@ public partial class ProjectViewModel : ObservableObject
         if (!EnsurePortsFree(run, ports)) return;
         run.Command = command;
         run.Ports = ports;
-        run.AddDashboardLine(command);
+        // A file that is part of a package or of an app in a subfolder runs the way its language runs that whole; the
+        // console says what changed, then shows the command that runs.
+        var plan = RunPlanner.Plan(Path, command);
+        foreach (var line in plan.Notes) run.AddDashboardLine(line);
+        run.AddDashboardLine(plan.Command);
         run.StartedAt = DateTime.Now;
         run.IsRunning = true;
 
         var generation = ++run.Generation;
         run.Process = _processRunner.StartStreaming(
-            Path,
-            command,
+            plan.WorkingDirectory,
+            plan.Command,
             onOutput: (line, partial) => Application.Current.Dispatcher.Invoke(() =>
             {
                 if (run.Generation != generation) return;
@@ -1523,7 +1526,8 @@ public partial class ProjectViewModel : ObservableObject
                 if (run.Generation != generation) return;
                 run.AddDashboardLine($"process exited with code {code}");
                 run.IsRunning = false;
-            }));
+            }),
+            plan.Environment);
 
         if (device != null) RunStartedOnDevice?.Invoke(device);
     }

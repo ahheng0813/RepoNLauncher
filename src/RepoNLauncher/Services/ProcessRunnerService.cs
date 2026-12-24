@@ -82,9 +82,11 @@ public interface IProcessRunner
     /// <summary>
     /// Starts a long-running shell command whose input <see cref="RunningProcessHandle.SendInput"/> writes to,
     /// streaming its output to the callback as it arrives. Each call gives a line and whether it's partial: the start
-    /// of a line, such as a prompt waiting for an answer, that the next call replaces.
+    /// of a line, such as a prompt waiting for an answer, that the next call replaces. The environment's variables,
+    /// if any, are set for it on top of the app's own.
     /// </summary>
-    RunningProcessHandle StartStreaming(string workingDirectory, string command, Action<string, bool> onOutput, Action<int> onExit);
+    RunningProcessHandle StartStreaming(string workingDirectory, string command, Action<string, bool> onOutput, Action<int> onExit,
+        IReadOnlyDictionary<string, string>? environment = null);
 }
 
 /// <summary>
@@ -98,7 +100,9 @@ public class ProcessRunnerService : IProcessRunner
         return new ProcessStartInfo
         {
             FileName = "cmd.exe",
-            Arguments = $"/c {command}",
+            // Without /s and the quotes around it, cmd.exe drops the first and last quote of a command that starts with
+            // one: "C:\My Tools\python.exe" "my app.py" would lose the quotes that hold its paths together.
+            Arguments = $"/s /c \"{command}\"",
             WorkingDirectory = workingDirectory,
             RedirectStandardOutput = redirectOutput,
             RedirectStandardError = redirectOutput,
@@ -155,13 +159,15 @@ public class ProcessRunnerService : IProcessRunner
         return new CaptureResult(process.ExitCode, stdOut, stdErr);
     }
 
-    public RunningProcessHandle StartStreaming(string workingDirectory, string command, Action<string, bool> onOutput, Action<int> onExit)
+    public RunningProcessHandle StartStreaming(string workingDirectory, string command, Action<string, bool> onOutput, Action<int> onExit,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         var startInfo = BuildStartInfo(workingDirectory, command, redirectOutput: true);
         // Without this the program's input is the hidden console's, which nothing can type into: a prompt waits forever.
         startInfo.RedirectStandardInput = true;
         // Python block-buffers output written to a pipe, so a running server's log would only show up in bursts.
         startInfo.Environment["PYTHONUNBUFFERED"] = "1";
+        foreach (var (name, value) in environment ?? new Dictionary<string, string>()) startInfo.Environment[name] = value;
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
 
         var reading = Task.CompletedTask;
