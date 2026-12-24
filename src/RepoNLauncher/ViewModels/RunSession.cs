@@ -30,6 +30,15 @@ public sealed partial class RunSession(DeviceInfo? device, string title) : Obser
     [NotifyPropertyChangedFor(nameof(ToolTip))]
     private bool _isRunning;
 
+    // The debugger goes with the app.
+    partial void OnIsRunningChanged(bool value)
+    {
+        if (!value) DebuggerUrl = null;
+    }
+
+    /// <summary>The running Flutter app's debugger (DevTools), while flutter is connected to the app on its device; else null.</summary>
+    [ObservableProperty] private string? _debuggerUrl;
+
     /// <summary>Restart has stopped it and is waiting for it to end before running it again.</summary>
     [ObservableProperty] private bool _isRestarting;
 
@@ -57,6 +66,7 @@ public sealed partial class RunSession(DeviceInfo? device, string title) : Obser
     {
         ConsoleOutput.Clear();
         DetectedUrls.Clear();
+        DebuggerUrl = null;
         PortInUse = new();
         _lastLineIsPartial = false;
     }

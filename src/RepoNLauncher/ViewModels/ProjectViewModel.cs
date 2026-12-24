@@ -1317,6 +1317,7 @@ public partial class ProjectViewModel : ObservableObject
         RestartCommand.NotifyCanExecuteChanged();
         SendInputCommand.NotifyCanExecuteChanged();
         SendKeyCommand.NotifyCanExecuteChanged();
+        OpenDebuggerCommand.NotifyCanExecuteChanged();
         RunSavedCommand.NotifyCanExecuteChanged();
     }
 
@@ -1383,7 +1384,8 @@ public partial class ProjectViewModel : ObservableObject
         run = new RunSession(device, title);
         run.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(RunSession.IsRunning) or nameof(RunSession.IsRestarting)) RefreshRunState();
+            if (e.PropertyName is nameof(RunSession.IsRunning) or nameof(RunSession.IsRestarting)
+                or nameof(RunSession.DebuggerUrl)) RefreshRunState();
         };
         Runs.Add(run);
         return run;
@@ -1500,6 +1502,12 @@ public partial class ProjectViewModel : ObservableObject
                 if (run.Generation != generation) return;
                 run.ShowOutput(line, partial);
                 if (partial) return;
+                if (Kind == ProjectKind.Flutter && run.IsRunning)
+                {
+                    var text = AnsiEscape.Replace(line, string.Empty);
+                    if (FlutterService.TryExtractDebuggerUrl(text) is { } debugger) run.DebuggerUrl = debugger;
+                    else if (FlutterService.SaysDisconnected(text)) run.DebuggerUrl = null;
+                }
                 // Asked once the line is on screen, without holding up the output after it while the question waits.
                 if (run.PortInUse.Read(AnsiEscape.Replace(line, string.Empty)) is { } conflict)
                     Application.Current.Dispatcher.InvokeAsync(() => OfferToFreePortAsync(run, generation, conflict));
@@ -1778,6 +1786,18 @@ public partial class ProjectViewModel : ObservableObject
     /// <summary>A one-key command for the running app, such as flutter run's r (hot reload) and R (hot restart).</summary>
     [RelayCommand(CanExecute = nameof(IsRunning))]
     private void SendKey(string key) => SendToApp(key);
+
+    /// <summary>Raised to show a run's debugger, at the address given, in a browser window of the dashboard's.</summary>
+    public event Action<RunSession, string>? DebuggerRequested;
+
+    private bool CanOpenDebugger() => SelectedRun?.DebuggerUrl != null;
+
+    /// <summary>The debugger (Flutter DevTools) of the app whose console shows, once flutter is connected to it on its device.</summary>
+    [RelayCommand(CanExecute = nameof(CanOpenDebugger))]
+    private void OpenDebugger()
+    {
+        if (SelectedRun is { DebuggerUrl: { } url } run) DebuggerRequested?.Invoke(run, url);
+    }
 
     // To the app of the run shown, so Hot reload reloads the device whose tab is open.
     private bool SendToApp(string text)

@@ -197,7 +197,7 @@ public sealed partial class BrowserTab : ObservableObject, IDisposable
         if (_closed) return false;
         Window?.ShowPage(this);
         var web = Web.CoreWebView2;
-        web.DocumentTitleChanged += (_, _) => PageTitle = web.DocumentTitle;
+        web.DocumentTitleChanged += (_, _) => PageTitle = NameOf(web);
         web.SourceChanged += (_, _) => Address = web.Source;
         web.HistoryChanged += (_, _) =>
         {
@@ -232,6 +232,13 @@ public sealed partial class BrowserTab : ObservableObject, IDisposable
         BrowserWindow.WatchBrowserProcess(web.BrowserProcessId);
         return true;
     }
+
+    // Edge gives a page without a title, such as Flutter's debugger, its address as one; a project's tab has a better name.
+    private string? NameOf(CoreWebView2 web) =>
+        ProjectName != null && Uri.TryCreate(web.Source, UriKind.Absolute, out var uri)
+                            && web.DocumentTitle.StartsWith(uri.Authority + "/", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : web.DocumentTitle;
 
     /// <summary>
     /// Once its browser is made: the ad blocker's rules (read once for every tab, on another thread, so the first page is

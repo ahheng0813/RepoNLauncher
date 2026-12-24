@@ -106,7 +106,8 @@ public partial class BrowserWindow : Window
     {
         if (request.ProjectPath is { } path && ProjectTabs.TryGetValue(path, out var tab) && tab.Window is { } window)
         {
-            if (request.Url != null) tab.Go(request.Url);
+            var isThere = request.KeepPage && !tab.Failed && tab.Url == request.Url;
+            if (request.Url != null && !isThere) tab.Go(request.Url);
             window.Select(tab);
             ShowWindow(window, request.Activate);
             return;

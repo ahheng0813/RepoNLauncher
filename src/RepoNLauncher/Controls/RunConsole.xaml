@@ -179,6 +179,9 @@
                     <Button Content="Hot restart" Style="{StaticResource Button.Secondary}" Margin="8,0,0,0"
                             Command="{Binding SendKeyCommand}" CommandParameter="R"
                             ToolTip="Sends R to flutter run: loads your code changes and restarts the app"/>
+                    <Button Content="Debugger" Style="{StaticResource Button.Secondary}" Margin="8,0,0,0"
+                            Command="{Binding OpenDebuggerCommand}" ToolTipService.ShowOnDisabled="True"
+                            ToolTip="Opens the app's debugger (Flutter DevTools) at its log, in a browser window of its own. Available once the app is running on the device and connected."/>
                 </StackPanel>
             </StackPanel>
             <Grid>

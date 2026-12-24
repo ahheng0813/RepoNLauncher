@@ -25,8 +25,10 @@ public sealed class SiteTarget(string label, string? screen, bool isDefaultBrows
 /// A site to show in a project's browser window, on <see cref="Screen"/>; <see cref="Activate"/> brings it to the front.
 /// A null <see cref="ProjectPath"/> is the browser of no project's, opened from the dashboard's header; a null
 /// <see cref="Url"/> just opens the window, on its start page when it wasn't open.
+/// <see cref="KeepPage"/> leaves the page as it is when its tab is on that site already, rather than loading it again.
 /// </summary>
-public sealed record SiteRequest(string? ProjectPath, string? ProjectName, string? Url, string? Screen, bool Activate);
+public sealed record SiteRequest(string? ProjectPath, string? ProjectName, string? Url, string? Screen, bool Activate,
+    bool KeepPage = false);
 
 /// <summary>
 /// Where the Run tab opens the site a project serves: the dashboard's own browser window, on a screen of its own
@@ -181,6 +183,16 @@ public partial class SiteBrowserViewModel : ObservableObject
         }
         WindowRequested?.Invoke(new SiteRequest(projectPath, projectName, url, WindowScreen(), activate));
     }
+
+    /// <summary>
+    /// Shows a Flutter run's debugger in a dashboard browser window of its own, apart from the project's site and from its
+    /// runs on other devices, whatever Open in says. Open already, it comes to the front with the log it has.
+    /// </summary>
+    public void OpenDebugger(string projectPath, string projectName, string? deviceId, string runTitle, string url) =>
+        // Not a path a project can have (| isn't allowed in one), so it's never taken for the project's own tab.
+        WindowRequested?.Invoke(new SiteRequest($"{projectPath}|debugger|{deviceId}",
+            deviceId == null ? $"{projectName} debugger" : $"{projectName} debugger, {runTitle}",
+            url, WindowScreen(), Activate: true, KeepPage: true));
 
     /// <summary>
     /// The dashboard's header: the browser of no project's, to type an address or open a saved site without running

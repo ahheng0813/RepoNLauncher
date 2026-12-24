@@ -87,6 +87,28 @@ public class FlutterService : IFlutterService
         });
     }
 
+    // flutter run and attach print this once they're connected to the app on the device. Only flutter's own line, from its
+    // start: what the app itself logs comes after a prefix (I/flutter).
+    private static readonly Regex DevToolsLine = new(
+        @"^The Flutter DevTools debugger and profiler on .+ is available at: (?<url>https?://\S+)\s*$", RegexOptions.Compiled);
+
+    /// <summary>
+    /// The address of the app's debugger (Flutter DevTools) in a line flutter printed, at its Logging page; null for any
+    /// other line. <paramref name="line"/> has no color codes.
+    /// </summary>
+    public static string? TryExtractDebuggerUrl(string line)
+    {
+        if (DevToolsLine.Match(line) is not { Success: true } match
+            || !Uri.TryCreate(match.Groups["url"].Value, UriKind.Absolute, out var url) || !url.IsLoopback)
+            return null;
+        // DevTools' pages are paths under its address, which keep the app's own address in the query.
+        return $"{url.GetLeftPart(UriPartial.Path).TrimEnd('/')}/logging{url.Query}";
+    }
+
+    /// <summary>Flutter's own line saying it's no longer connected to the app: it was closed, or the device went away.</summary>
+    public static bool SaysDisconnected(string line) =>
+        line.Trim() is "Lost connection to device." or "Application finished.";
+
     private class FlutterDeviceDto
     {
         [JsonPropertyName("id")]
