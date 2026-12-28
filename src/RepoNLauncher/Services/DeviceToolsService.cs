@@ -29,9 +29,9 @@ public record CopiedFiles(int Files, long Bytes, double Seconds)
 
 /// <summary>
 /// A file or folder on a device. A link to a folder counts as a folder. One Android won't describe has no size, and
-/// MinValue for its date.
+/// MinValue for its date. A locked one is known to be there, but Android won't open it.
 /// </summary>
-public record DeviceFile(string Name, string Path, bool IsFolder, long Size, DateTime Modified);
+public record DeviceFile(string Name, string Path, bool IsFolder, long Size, DateTime Modified, bool IsLocked = false);
 
 /// <summary>What's in a folder on a device, and a note when that isn't everything.</summary>
 public record DeviceFolder(IReadOnlyList<DeviceFile> Files, string? Note = null);

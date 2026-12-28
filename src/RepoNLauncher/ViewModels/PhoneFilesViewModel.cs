@@ -64,7 +64,8 @@ public partial class PhoneFileItem(DeviceFile file) : ObservableObject
     public string Size => File.IsFolder || File.Modified == DateTime.MinValue ? "" : FileSize.Format(File.Size);
     public string Modified => File.Modified == DateTime.MinValue ? "" : DateTimeDisplay.DateAndTime(File.Modified);
 
-    public string Kind => File.IsFolder ? "Folder"
+    public string Kind => File.IsLocked ? "Locked"
+        : File.IsFolder ? "Folder"
         : Path.GetExtension(File.Name) is { Length: > 1 } extension ? $"{extension[1..].ToUpperInvariant()} file"
         : "File";
 
@@ -173,6 +174,7 @@ public partial class PhoneFilesViewModel : ObservableObject
     private CancellationTokenSource? _preparing; // copying what's on the clipboard to this PC, for File Explorer to paste
     private int _listRequest;
     private string? _folderNote; // why the folder shown isn't showing everything
+    private string? _openProblem; // why the last folder didn't open, said until one does
     private string? _pcFolder; // where Save to PC saved last, to start there next time
     private (string Path, bool Select)? _saved; // what Show in folder shows, and whether it's to be selected in its folder
     private PhoneFileItem? _renaming;
@@ -951,8 +953,9 @@ public partial class PhoneFilesViewModel : ObservableObject
             var (files, note) = await _tools.ListFolderAsync(Device.Serial, folder);
             if (request != _listRequest) return;
             if (note != null) Status = note;
-            else if (Status == _folderNote) Status = string.Empty;
+            else if (Status == _folderNote || Status == _openProblem) Status = string.Empty;
             _folderNote = note;
+            _openProblem = null;
             Folder = folder;
             PathSteps = StepsTo(folder);
             _all = files.Select(f => new PhoneFileItem(f)).ToList();
@@ -961,7 +964,7 @@ public partial class PhoneFilesViewModel : ObservableObject
         catch (Exception e) when (e is InvalidOperationException or TimeoutException)
         {
             if (request != _listRequest) return;
-            Status = $"Couldn't open {NameOf(folder)}: {e.Message.TrimEnd('.')}.";
+            Status = _openProblem = $"Couldn't open {NameOf(folder)}: {e.Message.TrimEnd('.')}.";
             if (Items.Count == 0) ListNote = Status;
         }
         finally
@@ -970,11 +973,11 @@ public partial class PhoneFilesViewModel : ObservableObject
         }
     }
 
-    // Folders first, then in the order picked; the same names or sizes in name order.
+    // Folders first (ones Android has locked after the rest), then in the order picked; the same names or sizes in name order.
     private void ShowItems()
     {
         var shown = ShowHidden ? _all : _all.Where(i => !i.Name.StartsWith('.')).ToList();
-        var folders = shown.OrderBy(i => i.IsFolder ? 0 : 1);
+        var folders = shown.OrderBy(i => !i.IsFolder ? 2 : i.File.IsLocked ? 1 : 0);
         var sorted = Sort switch
         {
             FileSort.Size => SortDescending ? folders.ThenByDescending(i => i.File.Size) : folders.ThenBy(i => i.File.Size),

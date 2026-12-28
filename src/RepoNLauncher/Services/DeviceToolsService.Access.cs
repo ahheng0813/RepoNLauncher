@@ -123,7 +123,7 @@ public partial class DeviceToolsService
     // What's known to be in a folder adb may go through but not list, as Android Studio shows them. Null when nothing is.
     private async Task<DeviceFolder?> ListLockedFolderAsync(string serial, string folder, CancellationToken ct)
     {
-        if (AppsFolder.Match(folder) is { Success: true } apps) return await ListDebugAppsAsync(serial, folder, apps.Groups["user"].Value, ct).ConfigureAwait(false);
+        if (AppsFolder.Match(folder) is { Success: true } apps) return await ListAppsAsync(serial, folder, apps.Groups["user"].Value, ct).ConfigureAwait(false);
 
         IReadOnlyList<string> names;
         switch (folder)
@@ -160,25 +160,37 @@ public partial class DeviceToolsService
         return new DeviceFolder(files, "Android doesn't let adb list this folder, so only the folders known to be in it show.");
     }
 
-    // The apps whose data run-as opens: the debug builds.
-    private async Task<DeviceFolder> ListDebugAppsAsync(string serial, string folder, string user, CancellationToken ct)
+    // Every app installed for the user. run-as opens the debug builds' data; the rest are there, but locked.
+    private async Task<DeviceFolder> ListAppsAsync(string serial, string folder, string user, CancellationToken ct)
     {
-        const string note = "These are the debug builds on it: Android only opens the data of those, unless the phone is rooted.";
+        var installed = RunAdbAsync(ct, CommandTimeout, "-s", serial, "shell", $"pm list packages --user {(user == "" ? "0" : user)}");
         var dump = await RunAdbAsync(ct, CommandTimeout, "-s", serial, "shell",
             "dumpsys package packages | grep -E '^  Package \\[|^ +(flags|pkgFlags)=\\[.* DEBUGGABLE '").ConfigureAwait(false);
-        var apps = new List<string>();
+        var debug = new HashSet<string>(StringComparer.Ordinal);
         string? package = null;
         foreach (var line in dump.Output.Split('\n'))
         {
             if (PackageLine.Match(line) is { Success: true } match) package = match.Groups[1].Value;
-            else if (package != null && line.Contains("DEBUGGABLE", StringComparison.Ordinal) && !apps.Contains(package)) apps.Add(package);
+            else if (package != null && line.Contains("DEBUGGABLE", StringComparison.Ordinal)) debug.Add(package);
         }
-        if (apps.Count == 0) return new DeviceFolder([], "No debug builds are installed on it. Android only opens the data of those, unless the phone is rooted.");
 
-        // One that isn't installed for this user says so on stderr, and is left out.
-        var stats = await RunAdbAsync(ct, CommandTimeout, "-s", serial, "shell", string.Join("; ", apps.Select(a =>
-            $"{RunAs(a, user)} {Quote($"stat -L -c '{StatFormat}' {Quote(Combine(folder, a))}")}"))).ConfigureAwait(false);
-        return new DeviceFolder(ParseStats(stats.Output, folder), note);
+        var files = new List<DeviceFile>();
+        if (debug.Count > 0)
+        {
+            // One that isn't installed for this user says so on stderr, and is left out.
+            var stats = await RunAdbAsync(ct, CommandTimeout, "-s", serial, "shell", string.Join("; ", debug.Select(a =>
+                $"{RunAs(a, user)} {Quote($"stat -L -c '{StatFormat}' {Quote(Combine(folder, a))}")}"))).ConfigureAwait(false);
+            files = ParseStats(stats.Output, folder);
+        }
+
+        var open = files.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var line in (await installed.ConfigureAwait(false)).Output.Split('\n', StringSplitOptions.TrimEntries))
+            if (line.StartsWith("package:", StringComparison.Ordinal) && line["package:".Length..] is { Length: > 0 } app && open.Add(app))
+                files.Add(new DeviceFile(app, Combine(folder, app), true, 0, DateTime.MinValue, IsLocked: true));
+
+        return new DeviceFolder(files, files.Any(f => f.IsLocked)
+            ? "Android only opens the data of debug builds, so the other apps are locked. On a rooted phone they all open."
+            : null);
     }
 
     // Names Android lists but says nothing more about. A name ending in a slash is a folder.
