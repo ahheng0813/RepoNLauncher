@@ -110,8 +110,8 @@ public partial class PhoneFilePreviewViewModel(IDeviceToolsService tools, string
             : item.IsPdf ? PreviewKind.Pdf
             : PreviewKind.Other;
         Title = item.Name;
-        Details = item.IsFolder ? item.Kind : $"{item.Kind} · {item.Size}";
-        Modified = $"Modified {item.Modified}";
+        Details = item.IsFolder ? item.Kind : item.Size.Length > 0 ? $"{item.Kind} · {item.Size}" : item.Kind;
+        Modified = item.Modified.Length > 0 ? $"Modified {item.Modified}" : string.Empty;
         Glyph = item.Glyph;
         if (Kind is PreviewKind.Picture or PreviewKind.Video or PreviewKind.Pdf)
         {

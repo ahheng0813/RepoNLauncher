@@ -61,8 +61,8 @@ public partial class PhoneFileItem(DeviceFile file) : ObservableObject
     public DeviceFile File { get; } = file;
     public string Name => File.Name;
     public bool IsFolder => File.IsFolder;
-    public string Size => File.IsFolder ? "" : FileSize.Format(File.Size);
-    public string Modified => DateTimeDisplay.DateAndTime(File.Modified);
+    public string Size => File.IsFolder || File.Modified == DateTime.MinValue ? "" : FileSize.Format(File.Size);
+    public string Modified => File.Modified == DateTime.MinValue ? "" : DateTimeDisplay.DateAndTime(File.Modified);
 
     public string Kind => File.IsFolder ? "Folder"
         : Path.GetExtension(File.Name) is { Length: > 1 } extension ? $"{extension[1..].ToUpperInvariant()} file"
@@ -136,7 +136,7 @@ public record DeviceFileSet(string Serial, string Model, string Folder, IReadOnl
 }
 
 /// <summary>
-/// The Phone files window: a device's storage to look through, with files to send to it from this PC, copy from it to
+/// The Phone files window: a device's storage, its apps' data and the rest of its files to look through, with files to send to it from this PC, copy from it to
 /// this PC or open here, and folders to make, rename and delete. Files can be dropped or pasted on it from File Explorer
 /// or another device's files, and dragged or copied from it to those, asking first. One copy at a time, which Stop
 /// cancels, removing whatever it left half copied.
@@ -144,6 +144,8 @@ public record DeviceFileSet(string Serial, string Model, string Folder, IReadOnl
 public partial class PhoneFilesViewModel : ObservableObject
 {
     public const string InternalStorage = "/sdcard";
+
+    private const string WholeDevice = "All files";
 
     // Where most of a phone's files are, in its internal storage.
     private static readonly (string Name, string Folder, string Glyph)[] CommonFolders =
@@ -170,6 +172,7 @@ public partial class PhoneFilesViewModel : ObservableObject
     private bool _copyCanStop;
     private CancellationTokenSource? _preparing; // copying what's on the clipboard to this PC, for File Explorer to paste
     private int _listRequest;
+    private string? _folderNote; // why the folder shown isn't showing everything
     private string? _pcFolder; // where Save to PC saved last, to start there next time
     private (string Path, bool Select)? _saved; // what Show in folder shows, and whether it's to be selected in its folder
     private PhoneFileItem? _renaming;
@@ -182,6 +185,8 @@ public partial class PhoneFilesViewModel : ObservableObject
         Preview = new PhoneFilePreviewViewModel(tools, device.Serial, Thumbnails);
         Places.Add(new PhonePlace("Internal storage", InternalStorage, ""));
         foreach (var (name, folder, glyph) in CommonFolders) Places.Add(new PhonePlace(name, $"{InternalStorage}/{folder}", glyph));
+        Places.Add(new PhonePlace("App data", DeviceToolsService.AppDataFolder, "\uE71D"));
+        Places.Add(new PhonePlace(WholeDevice, "/", "\uE8EA"));
         _pathSteps = StepsTo(InternalStorage);
         _ = Task.Run(RemoveOldOpenedFiles);
     }
@@ -304,7 +309,7 @@ public partial class PhoneFilesViewModel : ObservableObject
     [RelayCommand]
     private Task GoTo(string folder) => OpenFolderAsync(folder);
 
-    private bool CanGoUp() => _storages.All(s => s != Folder);
+    private bool CanGoUp() => Folder != "/" && _storages.All(s => s != Folder);
 
     [RelayCommand(CanExecute = nameof(CanGoUp))]
     private Task Up() => OpenFolderAsync(ParentOf(Folder));
@@ -846,7 +851,7 @@ public partial class PhoneFilesViewModel : ObservableObject
         var question = items.Count == 1
             ? $"Delete {items[0].Name}{(items[0].IsFolder ? " and everything in it" : "")} from {Device.Model}?"
             : $"Delete these {items.Count} items{(items.Any(i => i.IsFolder) ? ", and everything in the folders," : "")} from {Device.Model}?";
-        if (MessageBox.Show($"{question}\n\nThis can't be undone: the phone has no recycle bin for them.", "Delete from the phone",
+        if (MessageBox.Show($"{question}{(items.All(i => DeviceToolsService.IsUserStorage(i.File.Path)) ? "" : "\n\nThese are an app's or Android's own files: it may lose its data or stop working without them.")}\n\nThis can't be undone: the phone has no recycle bin for them.", "Delete from the phone",
                 MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
 
         var what = items.Count == 1 ? items[0].Name : $"{items.Count} items";
@@ -943,8 +948,11 @@ public partial class PhoneFilesViewModel : ObservableObject
         IsListing = true;
         try
         {
-            var files = await _tools.ListFolderAsync(Device.Serial, folder);
+            var (files, note) = await _tools.ListFolderAsync(Device.Serial, folder);
             if (request != _listRequest) return;
+            if (note != null) Status = note;
+            else if (Status == _folderNote) Status = string.Empty;
+            _folderNote = note;
             Folder = folder;
             PathSteps = StepsTo(folder);
             _all = files.Select(f => new PhoneFileItem(f)).ToList();
@@ -978,6 +986,7 @@ public partial class PhoneFilesViewModel : ObservableObject
         Items = sorted.ThenBy(i => i.Name, NativeMethods.ExplorerNameOrder).ToList();
         Selection = Array.Empty<PhoneFileItem>();
         ListNote = Items.Count > 0 ? string.Empty
+            : _all.Count == 0 && _folderNote != null ? _folderNote
             : _all.Count > 0 ? "Only hidden files are in here. Tick Hidden files to see them."
             : "This folder is empty. Drop or paste files here to send them to it.";
     }
@@ -1000,13 +1009,13 @@ public partial class PhoneFilesViewModel : ObservableObject
     }
 
     // The names in a folder, to ask before replacing any. The phone's storage ignores capitals, so "Photo.jpg" would
-    // replace "photo.jpg". None when it can't be listed, which copying to it will say.
+    // replace "photo.jpg"; the rest of the phone doesn't. None when it can't be listed, which copying to it will say.
     private async Task<HashSet<string>> NamesInAsync(string folder)
     {
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var names = new HashSet<string>(DeviceToolsService.IsUserStorage(folder) ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         try
         {
-            var files = folder == Folder ? _all.Select(i => i.File) : await _tools.ListFolderAsync(Device.Serial, folder);
+            var files = folder == Folder ? _all.Select(i => i.File) : (await _tools.ListFolderAsync(Device.Serial, folder)).Files;
             names.UnionWith(files.Select(f => f.Name));
         }
         catch (Exception e) when (e is InvalidOperationException or TimeoutException)
@@ -1096,6 +1105,7 @@ public partial class PhoneFilesViewModel : ObservableObject
     /// <summary>"Internal storage" or "SD card 1A2B-3C4D" for a storage, otherwise the folder's own name.</summary>
     private string NameOf(string folder)
     {
+        if (folder == "/") return WholeDevice;
         if (_storages.Contains(folder)) return Places.FirstOrDefault(p => p.Path == folder)?.Name ?? folder;
         return folder[(folder.TrimEnd('/').LastIndexOf('/') + 1)..];
     }
@@ -1105,12 +1115,12 @@ public partial class PhoneFilesViewModel : ObservableObject
         var storage = _storages.Where(s => folder == s || folder.StartsWith(s + "/", StringComparison.Ordinal))
             .OrderByDescending(s => s.Length).FirstOrDefault() ?? "";
         var steps = new List<PathStep>();
-        if (storage.Length > 0) steps.Add(new PathStep(NameOf(storage), storage, false));
+        steps.Add(storage.Length > 0 ? new PathStep(NameOf(storage), storage, false) : new PathStep(WholeDevice, "/", false));
         var path = storage;
         foreach (var part in folder[storage.Length..].Split('/', StringSplitOptions.RemoveEmptyEntries))
         {
             path += "/" + part;
-            steps.Add(new PathStep(part, path, steps.Count > 0));
+            steps.Add(new PathStep(part, path, true));
         }
         return steps;
     }

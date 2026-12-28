@@ -27,8 +27,14 @@ public record CopiedFiles(int Files, long Bytes, double Seconds)
     public string Summary => $"{Files} {(Files == 1 ? "file" : "files")}, {FileSize.Format(Bytes)} in {Math.Max(0.1, Seconds):0.#} s";
 }
 
-/// <summary>A file or folder on a device. A link to a folder counts as a folder.</summary>
+/// <summary>
+/// A file or folder on a device. A link to a folder counts as a folder. One Android won't describe has no size, and
+/// MinValue for its date.
+/// </summary>
 public record DeviceFile(string Name, string Path, bool IsFolder, long Size, DateTime Modified);
+
+/// <summary>What's in a folder on a device, and a note when that isn't everything.</summary>
+public record DeviceFolder(IReadOnlyList<DeviceFile> Files, string? Note = null);
 
 public static class FileSize
 {
@@ -72,8 +78,11 @@ public interface IDeviceToolsService
     /// <summary>Where the device keeps files: its internal storage (/sdcard), then any SD card or USB drive in it.</summary>
     Task<IReadOnlyList<string>> GetStorageFoldersAsync(string serial, CancellationToken ct = default);
 
-    /// <summary>What's in a folder on the device, hidden files included.</summary>
-    Task<IReadOnlyList<DeviceFile>> ListFolderAsync(string serial, string folder, CancellationToken ct = default);
+    /// <summary>
+    /// What's in a folder on the device, hidden files included. Any folder will do: apps' data is opened as the app (debug
+    /// builds only) or as root, as are the copying, renaming and deleting here.
+    /// </summary>
+    Task<DeviceFolder> ListFolderAsync(string serial, string folder, CancellationToken ct = default);
 
     Task CreateFolderAsync(string serial, string path, CancellationToken ct = default);
 
@@ -124,7 +133,7 @@ public interface IDeviceToolsService
 }
 
 /// <summary>The Phone screen's tools that only need adb: screenshots, the phone's files and log, and virtual locations.</summary>
-public class DeviceToolsService(IScrcpyService scrcpy) : IDeviceToolsService
+public partial class DeviceToolsService(IScrcpyService scrcpy) : IDeviceToolsService
 {
     public const string DeviceDownloadFolder = "/sdcard/Download/";
 
@@ -141,6 +150,8 @@ public class DeviceToolsService(IScrcpyService scrcpy) : IDeviceToolsService
 
     // Printed after a shell command works: old devices don't pass the command's exit code back.
     private const string Done = "RNL_DONE";
+
+    private const string StatFormat = "%F|%s|%Y|%n";
 
     public async Task<int> GetApiLevelAsync(string serial, CancellationToken ct = default)
     {
@@ -188,7 +199,17 @@ public class DeviceToolsService(IScrcpyService scrcpy) : IDeviceToolsService
     public async Task<CopiedFiles?> SendFilesAsync(string serial, IReadOnlyList<string> paths, string folder = DeviceDownloadFolder,
         CancellationToken ct = default)
     {
+        if (await AccessToAsync(serial, folder, ct).ConfigureAwait(false) != Access.Shell)
+            return await SendThroughTempAsync(serial, paths, folder, ct).ConfigureAwait(false);
+
         var target = folder.EndsWith('/') ? folder : folder + "/";
+        var sent = await PushAsync(serial, paths, target, ct).ConfigureAwait(false);
+        await ScanMediaAsync(serial, paths.Where(File.Exists).Select(f => target + Path.GetFileName(f)), ct).ConfigureAwait(false);
+        return sent;
+    }
+
+    private async Task<CopiedFiles?> PushAsync(string serial, IReadOnlyList<string> paths, string target, CancellationToken ct)
+    {
         var args = new List<string> { "-s", serial, "push" };
         args.AddRange(paths);
         args.Add(target);
@@ -197,13 +218,23 @@ public class DeviceToolsService(IScrcpyService scrcpy) : IDeviceToolsService
         var result = await RunAdbAsync(ct, Timeout.InfiniteTimeSpan, args.ToArray()).ConfigureAwait(false);
         if (result.ExitCode != 0)
             throw new InvalidOperationException(CleanAdbError(result.Errors) ?? CleanAdbError(result.Output) ?? "adb couldn't copy the files.");
-
-        await ScanMediaAsync(serial, paths.Where(File.Exists).Select(f => target + Path.GetFileName(f)), ct).ConfigureAwait(false);
         return ReadSummary(result);
     }
 
     public async Task<CopiedFiles?> GetFilesAsync(string serial, IReadOnlyList<string> devicePaths, string pcFolder, CancellationToken ct = default)
     {
+        var groups = await ByAccessAsync(serial, devicePaths, ct).ConfigureAwait(false);
+        if (groups.Keys.Any(a => a != Access.Shell))
+        {
+            var all = new CopiedFiles(0, 0, 0);
+            foreach (var (access, paths) in groups)
+            {
+                var copied = await GetArchivedAsync(serial, access, paths, pcFolder, ct).ConfigureAwait(false);
+                all = new CopiedFiles(all.Files + copied.Files, all.Bytes + copied.Bytes, all.Seconds + copied.Seconds);
+            }
+            return all;
+        }
+
         // -a keeps the files' dates.
         var args = new List<string> { "-s", serial, "pull", "-a" };
         args.AddRange(devicePaths);
@@ -225,27 +256,44 @@ public class DeviceToolsService(IScrcpyService scrcpy) : IDeviceToolsService
         return new[] { "/sdcard" }.Concat(cards).ToList();
     }
 
-    public async Task<IReadOnlyList<DeviceFile>> ListFolderAsync(string serial, string folder, CancellationToken ct = default)
+    public async Task<DeviceFolder> ListFolderAsync(string serial, string folder, CancellationToken ct = default)
     {
-        // stat -L describes what a link points to, so a link to a folder lists as one.
-        var result = await RunAdbAsync(ct, CommandTimeout, "-s", serial, "shell",
-            $"cd {Quote(folder)} || exit 1; find . -mindepth 1 -maxdepth 1 -exec stat -L -c '%F|%s|%Y|%n' {{}} +; echo {Done}").ConfigureAwait(false);
-        if (!result.Output.Contains(Done, StringComparison.Ordinal))
-            throw new InvalidOperationException(ShellProblem(result) ?? "the phone didn't list it");
+        var access = await AccessToAsync(serial, folder, ct).ConfigureAwait(false);
+        // stat -L describes what a link points to, so a link to a folder lists as one. Outside the phone's storage there
+        // are files Android names but won't describe, and links to nothing, so ls names them all first.
+        var names = IsUserStorage(folder) ? "" : $"echo {Names}; ls -Ap 2>/dev/null; echo {Names}; ";
+        var result = await RunAdbAsync(ct, CommandTimeout, "-s", serial, "shell", access.Wrap(
+            $"cd {Quote(folder)} || exit 1; [ -r . ] || echo {Locked}; {names}"
+            + $"find . -mindepth 1 -maxdepth 1 -exec stat -L -c '{StatFormat}' {{}} +; echo {Done}")).ConfigureAwait(false);
+        var done = result.Output.Contains(Done, StringComparison.Ordinal);
+        if (done ? result.Output.Contains(Locked, StringComparison.Ordinal)
+                 : (result.Output + result.Errors).Contains("Permission denied", StringComparison.Ordinal))
+            return await ListLockedFolderAsync(serial, folder, ct).ConfigureAwait(false)
+                   ?? throw new InvalidOperationException("Android doesn't let adb see what's in it, unless the phone is rooted");
+        if (!done) throw new InvalidOperationException(ShellProblem(result) ?? "the phone didn't list it");
 
-        var files = new List<DeviceFile>();
-        foreach (var line in result.Output.Split('\n'))
-        {
-            var parts = line.TrimEnd('\r').Split('|', 4);
-            if (parts.Length != 4 || !long.TryParse(parts[1], out var size) || !long.TryParse(parts[2], out var seconds)) continue;
-            var name = parts[3].StartsWith("./", StringComparison.Ordinal) ? parts[3][2..] : parts[3];
-            files.Add(new DeviceFile(name, Combine(folder, name), parts[0] == "directory", size,
-                DateTimeOffset.FromUnixTimeSeconds(seconds).LocalDateTime));
-        }
+        var files = ParseStats(result.Output, folder);
 
         // Before Android 7 there's no find or stat to ask; adb's own listing has less to say about links.
         if (files.Count == 0 && (result.Output + result.Errors).Contains("not found", StringComparison.Ordinal))
-            return await ListWithAdbAsync(serial, folder, ct).ConfigureAwait(false);
+            return new DeviceFolder(await ListWithAdbAsync(serial, folder, ct).ConfigureAwait(false));
+
+        AddUnread(files, result.Output.Split('\n').Select(l => l.TrimEnd('\r')).SkipWhile(l => l != Names).Skip(1).TakeWhile(l => l != Names), folder);
+        return new DeviceFolder(files);
+    }
+
+    private static List<DeviceFile> ParseStats(string output, string folder)
+    {
+        var files = new List<DeviceFile>();
+        foreach (var line in output.Split('\n'))
+        {
+            var parts = line.TrimEnd('\r').Split('|', 4);
+            if (parts.Length != 4 || !long.TryParse(parts[1], out var size) || !long.TryParse(parts[2], out var seconds)) continue;
+            // "./name" from inside the folder, or its whole path
+            var name = parts[3][(parts[3].LastIndexOf('/') + 1)..];
+            files.Add(new DeviceFile(name, Combine(folder, name), parts[0] == "directory", size,
+                DateTimeOffset.FromUnixTimeSeconds(seconds).LocalDateTime));
+        }
         return files;
     }
 
@@ -266,42 +314,48 @@ public class DeviceToolsService(IScrcpyService scrcpy) : IDeviceToolsService
         return files;
     }
 
-    public async Task CreateFolderAsync(string serial, string path, CancellationToken ct = default) =>
-        await RunShellAsync(serial, $"mkdir {Quote(path)}", ct).ConfigureAwait(false);
+    public async Task CreateFolderAsync(string serial, string path, CancellationToken ct = default)
+    {
+        var access = await AccessToAsync(serial, path, ct).ConfigureAwait(false);
+        await RunShellAsync(serial, access.Wrap($"mkdir {Quote(path)}{(access.IsRoot ? GiveToApp(path) : "")}"), ct).ConfigureAwait(false);
+    }
 
     public async Task RenameAsync(string serial, string path, string newName, CancellationToken ct = default)
     {
         var newPath = Combine(ParentOf(path), newName);
         // A name that differs only in capitals is the same file on a phone's storage, so it can't be "taken".
-        var check = string.Equals(path, newPath, StringComparison.OrdinalIgnoreCase)
+        var check = IsUserStorage(path) && string.Equals(path, newPath, StringComparison.OrdinalIgnoreCase)
             ? ""
             : $"if [ -e {Quote(newPath)} ]; then echo 'File exists' >&2; exit 1; fi; ";
-        await RunShellAsync(serial, $"{check}mv {Quote(path)} {Quote(newPath)}", ct).ConfigureAwait(false);
+        var access = await AccessToAsync(serial, path, ct).ConfigureAwait(false);
+        await RunShellAsync(serial, access.Wrap($"{check}mv {Quote(path)} {Quote(newPath)}"), ct).ConfigureAwait(false);
         await ScanMediaAsync(serial, new[] { path, newPath }, ct).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(string serial, IReadOnlyList<string> paths, CancellationToken ct = default)
     {
         if (paths.Count == 0) return;
-        await RunShellAsync(serial, "rm -rf " + string.Join(' ', paths.Select(Quote)), ct).ConfigureAwait(false);
+        foreach (var (access, group) in await ByAccessAsync(serial, paths, ct).ConfigureAwait(false))
+            await RunShellAsync(serial, access.Wrap("rm -rf " + string.Join(' ', group.Select(Quote))), ct).ConfigureAwait(false);
         await ScanMediaAsync(serial, paths, ct).ConfigureAwait(false);
     }
 
     public async Task CopyOnDeviceAsync(string serial, IReadOnlyList<(string From, string To)> copies, CancellationToken ct = default)
     {
         if (copies.Count == 0) return;
-        // "folder/." copies what's in the folder, so one that's there already gets it added rather than a copy inside it.
-        var script = string.Join(" && ", copies.Select(c =>
-            $"if [ -d {Quote(c.From)} ]; then mkdir -p {Quote(c.To)} && cp -r {Quote(c.From + "/.")} {Quote(c.To + "/")}; "
-            + $"else cp {Quote(c.From)} {Quote(c.To)}; fi"));
+        var commands = new List<string>();
+        foreach (var (from, to) in copies) commands.Add(await CopyScriptAsync(serial, from, to, ct).ConfigureAwait(false));
+        // Packing and unpacking is only done when both were; a shell too old to say so goes by the unpacking.
+        var script = (commands.Any(c => c.Contains(" | ", StringComparison.Ordinal)) ? "(set -o pipefail) 2>/dev/null && set -o pipefail; " : "")
+                     + string.Join(" && ", commands);
         // Big files take as long as they take, so only the caller can cancel this.
         await RunShellAsync(serial, script, ct, Timeout.InfiniteTimeSpan).ConfigureAwait(false);
         await ScanMediaAsync(serial, copies.Select(c => c.To), ct).ConfigureAwait(false);
     }
 
     // Big files take as long as they take, so only the caller can cancel this.
-    public Task<long> ReadFileAsync(string serial, string path, Stream destination, IProgress<long>? progress = null, CancellationToken ct = default) =>
-        CopyOutputAsync(serial, $"cat {Quote(path)} 2>/dev/null", destination, Timeout.InfiniteTimeSpan, progress, ct);
+    public async Task<long> ReadFileAsync(string serial, string path, Stream destination, IProgress<long>? progress = null, CancellationToken ct = default) =>
+        await CopyOutputAsync(serial, (await AccessToAsync(serial, path, ct).ConfigureAwait(false)).Wrap($"cat {Quote(path)} 2>/dev/null"), destination, Timeout.InfiniteTimeSpan, progress, ct).ConfigureAwait(false);
 
     public async Task<byte[]> ReadFileStartAsync(string serial, string path, int count, CancellationToken ct = default)
     {
@@ -309,13 +363,15 @@ public class DeviceToolsService(IScrcpyService scrcpy) : IDeviceToolsService
         // can come back short of a big block, but not of a 64 KB one.
         const int block = 64 * 1024;
         using var data = new MemoryStream();
-        await CopyOutputAsync(serial, $"dd if={Quote(path)} bs={block} count={(count + block - 1) / block} 2>/dev/null", data,
+        var access = await AccessToAsync(serial, path, ct).ConfigureAwait(false);
+        await CopyOutputAsync(serial, access.Wrap($"dd if={Quote(path)} bs={block} count={(count + block - 1) / block} 2>/dev/null"), data,
             CommandTimeout, null, ct).ConfigureAwait(false);
         return data.ToArray();
     }
 
     public async Task<byte[]?> GetMediaThumbnailAsync(string serial, string path, bool isVideo, CancellationToken ct = default)
     {
+        if (!IsUserStorage(path)) return null; // the gallery only has what's in the phone's storage
         var media = $"content://media/external/{(isVideo ? "video" : "images")}";
         // The gallery knows a file by its real path, and /sdcard is a link (as some of its folders can be). The path goes
         // in the query between SQL's quotes, so the quotes in it are doubled.
@@ -385,7 +441,7 @@ public class DeviceToolsService(IScrcpyService scrcpy) : IDeviceToolsService
     // gallery (or leave it) once they're scanned.
     private async Task ScanMediaAsync(string serial, IEnumerable<string> devicePaths, CancellationToken ct)
     {
-        var paths = devicePaths.ToList();
+        var paths = devicePaths.Where(IsUserStorage).ToList();
         if (paths.Count == 0 || await GetApiLevelAsync(serial, ct).ConfigureAwait(false) is not (> 0 and < 30)) return;
 
         var scans = paths.Select(p => "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "
