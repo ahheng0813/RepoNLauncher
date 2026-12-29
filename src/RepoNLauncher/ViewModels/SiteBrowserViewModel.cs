@@ -172,26 +172,30 @@ public partial class SiteBrowserViewModel : ObservableObject
 
     /// <summary>
     /// Shows a project's site where the picker says, or where <paramref name="inDefaultBrowser"/> says just this once;
-    /// <paramref name="activate"/> brings its browser window to the front.
+    /// <paramref name="activate"/> brings its browser window to the front. <paramref name="runTab"/> names a run whose site has
+    /// a tab apart from the project's own, as another run's site is in that one.
     /// </summary>
-    public void Open(string projectPath, string projectName, string url, bool activate, bool? inDefaultBrowser = null)
+    public void Open(string projectPath, string projectName, string? runTab, string url, bool activate, bool? inDefaultBrowser = null)
     {
         if (inDefaultBrowser ?? _inDefaultBrowser)
         {
             DefaultBrowser.Open(url);
             return;
         }
-        WindowRequested?.Invoke(new SiteRequest(projectPath, projectName, url, WindowScreen(), activate));
+        // Not a path a project can have, as for the debugger.
+        WindowRequested?.Invoke(runTab == null
+            ? new SiteRequest(projectPath, projectName, url, WindowScreen(), activate)
+            : new SiteRequest($"{projectPath}|site|{runTab}", $"{projectName}, {runTab}", url, WindowScreen(), activate));
     }
 
     /// <summary>
     /// Shows a Flutter run's debugger in a dashboard browser window of its own, apart from the project's site and from its
-    /// runs on other devices, whatever Open in says. Open already, it comes to the front with the log it has.
+    /// other runs, whatever Open in says. Open already, it comes to the front with the log it has.
     /// </summary>
-    public void OpenDebugger(string projectPath, string projectName, string? deviceId, string runTitle, string url) =>
+    public void OpenDebugger(string projectPath, string projectName, string runId, string runTitle, string url) =>
         // Not a path a project can have (| isn't allowed in one), so it's never taken for the project's own tab.
-        WindowRequested?.Invoke(new SiteRequest($"{projectPath}|debugger|{deviceId}",
-            deviceId == null ? $"{projectName} debugger" : $"{projectName} debugger, {runTitle}",
+        WindowRequested?.Invoke(new SiteRequest($"{projectPath}|debugger|{runId}",
+            $"{projectName} debugger, {runTitle}",
             url, WindowScreen(), Activate: true, KeepPage: true));
 
     /// <summary>

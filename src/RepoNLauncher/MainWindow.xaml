@@ -1263,10 +1263,11 @@
                                     </DockPanel>
 
                                     <Button Content="▶  Run" Style="{StaticResource Button.Primary}" Margin="16,0,8,0"
-                                            Command="{Binding RunCommand}" IsEnabled="{Binding CanRun}"/>
+                                            Command="{Binding RunCommand}" IsEnabled="{Binding CanRun}"
+                                            ToolTip="Runs the start command in a terminal of its own. Already running, it runs once more in another; a Flutter app runs once on each device."/>
                                     <Button Content="■  Stop" Style="{StaticResource Button.Danger}" Margin="0,0,8,0"
                                             Command="{Binding StopCommand}" IsEnabled="{Binding IsRunning}"
-                                            ToolTip="Stops the app whose console shows; the app on other devices carries on"/>
+                                            ToolTip="Stops what runs in the terminal shown; the others carry on"/>
                                     <Button Content="↻  Restart" Style="{StaticResource Button.Secondary}" Margin="0"
                                             Command="{Binding RestartCommand}"
                                             ToolTip="Stops the app whose console shows and runs it again: the same command, on the same device"/>

@@ -27,14 +27,15 @@ public class RunningProcessHandle
 
     /// <summary>
     /// Types a line into the program's input and presses Enter, e.g. an answer to a prompt or flutter run's r.
-    /// False when the program has stopped reading its input.
+    /// False when the program has stopped reading its input. <paramref name="isEchoed"/> when it shows what's typed itself,
+    /// on the line it's writing, as a shell does at its prompt.
     /// </summary>
-    public bool SendInput(string line)
+    public bool SendInput(string line, bool isEchoed = false)
     {
         try
         {
             // As in a terminal, where Enter starts a new line, output after this begins on a line of its own.
-            _endPartialLines();
+            if (!isEchoed) _endPartialLines();
             _process.StandardInput.WriteLine(line);
             _process.StandardInput.Flush();
             return true;

@@ -163,6 +163,10 @@ public partial class RunConsole : UserControl
         SearchBox.SelectAll();
     }
 
+    // Ready to type in, once the new terminal is running: Click comes before the button's command.
+    private void NewTerminal_Click(object sender, RoutedEventArgs e) =>
+        Dispatcher.BeginInvoke(() => ConsoleInputBox.Focus(), System.Windows.Threading.DispatcherPriority.Input);
+
     private Brush Resource(string key, Brush fallback) => TryFindResource(key) as Brush ?? fallback;
 
     private void OnThemeChanged(object? sender, EventArgs e) => ApplyColors();

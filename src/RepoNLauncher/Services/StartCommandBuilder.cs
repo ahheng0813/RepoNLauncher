@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.RegularExpressions;
 using RepoNLauncher.Models;
 
 namespace RepoNLauncher.Services;
@@ -23,7 +24,25 @@ public static class StartCommandBuilder
         [".go"] = "go run",
         [".dart"] = "dart run",
         [".java"] = "java",
+        [".csproj"] = "dotnet run --project",
     };
+
+    // What comes before the file in a command that runs one: the program, and the flags the dashboard gives it.
+    private static readonly Regex RunnerPart = new(
+        @"^(?:""[^""]*[\\/]pythonw?(?:\.exe)?""|(?:\S*[\\/])?(?:pythonw?|py)(?:\.exe)?|node|npx tsx|powershell -NoProfile -File|bash|ruby|php|go run|dart run|java|dotnet run --project)\s+(?:-m\s+)?(?=[^-\s])",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    // The folders of a full path, and what dotnet run's own command ends with: neither tells one tab from another.
+    private static readonly Regex FullPathFolder = new(@"(?<![\w])[A-Za-z]:[\\/](?:[^""\\/]*[\\/])*", RegexOptions.Compiled);
+    private static readonly Regex LaunchProfile = new(@"\s--launch-profile\s+(?:""[^""]*""|\S+)", RegexOptions.Compiled);
+
+    /// <summary>A short name for what a command runs, for its tab: the file and its arguments, else the command itself.</summary>
+    public static string TitleFor(string command)
+    {
+        var title = RunnerPart.Replace(command, string.Empty);
+        title = FullPathFolder.Replace(LaunchProfile.Replace(title, string.Empty), string.Empty).Replace("\"", string.Empty).Trim();
+        return title.Length > 0 ? title : command;
+    }
 
     // Virtual-environment folders a Python project commonly keeps; its interpreter has the project's packages installed.
     private static readonly string[] VenvDirs = { ".venv", "venv", "env" };

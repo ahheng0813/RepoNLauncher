@@ -327,10 +327,10 @@ public partial class MainViewModel : ObservableObject
         var project = new ProjectViewModel(info, _git, _flutter, _dotNet, _envParser, _processRunner, _ports, _ides, _emulators);
         project.RunStartedOnDevice += device => _ = PhoneScreen.ShowRunDeviceAsync(device);
         project.AllProjects = () => Projects;
-        project.SiteOpenRequested += (url, activate, inDefaultBrowser) =>
-            SiteBrowser.Open(project.Path, project.Name, url, activate, inDefaultBrowser);
+        project.SiteOpenRequested += (run, url, activate, inDefaultBrowser) =>
+            SiteBrowser.Open(project.Path, project.Name, run?.SiteTab, url, activate, inDefaultBrowser);
         project.DebuggerRequested += (run, url) =>
-            SiteBrowser.OpenDebugger(project.Path, project.Name, run.Device?.Id, run.Title, url);
+            SiteBrowser.OpenDebugger(project.Path, project.Name, run.Device?.Id ?? run.Title, run.Title, url);
         project.BrowserRequested += () => SiteBrowser.OpenWindow(project.Path, project.Name);
         project.SettingsChanged += PersistConfig; // the project edits its ProjectInfo, which is part of _config
         project.PropertyChanged += (_, e) =>

@@ -14,7 +14,7 @@
         <conv:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibility"/>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
 
-        <!-- A run's tab: whether it's running, the device, and ✕. Drawn like the dashboard's tabs: the open one is inverse video. -->
+        <!-- A terminal's tab: whether it's running, the device, file or command, and ✕. Drawn like the dashboard's tabs: the open one is inverse video. -->
         <Style x:Key="RunTab" TargetType="ListBoxItem">
             <Setter Property="Margin" Value="0,0,2,0"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -28,7 +28,7 @@
                                 <Rectangle x:Name="Dot" Width="7" Height="7" Fill="{DynamicResource Text.Muted}"
                                            VerticalAlignment="Center" Margin="0,0,8,0"/>
                                 <TextBlock x:Name="TitleText" Text="{Binding Title}" Foreground="{DynamicResource Text.Secondary}"
-                                           FontSize="12.5" VerticalAlignment="Center"/>
+                                           FontSize="12.5" VerticalAlignment="Center" MaxWidth="240" TextTrimming="CharacterEllipsis"/>
                                 <Button x:Name="CloseButton" Content="✕" Style="{StaticResource Button.Icon}" Margin="8,0,0,0"
                                         Focusable="False" ToolTip="Close the tab"
                                         AutomationProperties.Name="{Binding Title, StringFormat=Close {0}}"
@@ -39,7 +39,7 @@
                         <ControlTemplate.Triggers>
                             <DataTrigger Binding="{Binding IsRunning}" Value="True">
                                 <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource Success}"/>
-                                <Setter TargetName="CloseButton" Property="ToolTip" Value="Stop the app on this device and close the tab"/>
+                                <Setter TargetName="CloseButton" Property="ToolTip" Value="Stop it and close the tab"/>
                             </DataTrigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Bg.Hover}"/>
@@ -118,21 +118,32 @@
     </UserControl.Resources>
 
     <DockPanel>
-        <!-- A Flutter project's runs, a tab per device: each has its own output, and Stop, Hot reload and the input below
-             work on the one open -->
+        <!-- The project's terminals, a tab each: one per device, command or file run, and shell opened. Each has its own
+             output, and Stop, Hot reload and the input below work on the one open -->
         <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Border.Subtle}" BorderThickness="0,0,0,1"
                 Padding="0,0,0,6" Margin="0,0,0,8"
                 Visibility="{Binding ShowRunTabs, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+            <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button Content="Run file…" Style="{StaticResource Button.Secondary}" Padding="10,4" Margin="8,0,0,0"
+                        Command="{Binding RunFileCommand}"
+                        ToolTip="Pick one or more files to run, each in a terminal of its own beside the ones running"/>
+                <Button Content="＋ Terminal" Style="{StaticResource Button.Secondary}" Padding="10,4" Margin="8,0,0,0"
+                        Command="{Binding NewTerminalCommand}" Click="NewTerminal_Click"
+                        AutomationProperties.Name="New terminal"
+                        ToolTip="Open another terminal in the project's folder, to type commands into"/>
+            </StackPanel>
             <ListBox ItemsSource="{Binding Runs}" SelectedItem="{Binding SelectedRun}"
                      ItemContainerStyle="{StaticResource RunTab}"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                     AutomationProperties.Name="Runs, one for each device">
+                     AutomationProperties.Name="Terminals" VerticalAlignment="Center">
                 <ListBox.ItemsPanel>
                     <ItemsPanelTemplate>
                         <WrapPanel/>
                     </ItemsPanelTemplate>
                 </ListBox.ItemsPanel>
             </ListBox>
+            </DockPanel>
         </Border>
 
         <!-- Search the output: every match is marked, the arrows (Enter / Shift+Enter, F3 / Shift+F3) step through them -->

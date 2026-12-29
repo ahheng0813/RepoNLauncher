@@ -58,6 +58,18 @@ public class FlutterService : IFlutterService
     public static readonly Regex DeviceArgument = new(@"(?:^|\s)(?:-d|--device-id)(?:=|\s+)[""']?(?<device>[^\s""']+)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    // Programs that run a file or tool on this PC.
+    private static readonly Regex PcProgram = new(
+        @"^\s*(?:""(?:[^""]*[\\/])?|(?:[^\s""]*[\\/])?)(?:dart|python|pythonw|py|node|npm|npx|yarn|pnpm|php|ruby|go|java|dotnet)(?:\.exe|\.cmd|\.bat)?""?(?:\s|$)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// A command of your own that runs on this PC rather than on a device, such as dart run tool\gen.dart or a Python
+    /// server beside the app. One that isn't known to, such as a script that may start flutter, isn't one.
+    /// </summary>
+    public static bool RunsOnPc(string command) =>
+        PcProgram.IsMatch(command) && !command.Contains("flutter", StringComparison.OrdinalIgnoreCase);
+
     // The flutter commands that start or reach an app on one device: flutter run, drive, attach, and test (for
     // integration tests). Also fvm flutter run, a path to flutter.bat, and flags of flutter's own first (flutter -v run).
     private static readonly Regex DeviceCommand = new(

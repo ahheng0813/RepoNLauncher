@@ -171,7 +171,7 @@ public partial class ProjectViewModel : ObservableObject
     /// Raised to show the project's site: true when its button was pressed, so the browser comes to the front; false when
     /// a run just started serving it.
     /// </summary>
-    public event Action<string, bool, bool?>? SiteOpenRequested;
+    public event Action<RunSession?, string, bool, bool?>? SiteOpenRequested;
 
     /// <summary>Raised to open the project's dashboard browser window without a site, such as before it has run.</summary>
     public event Action? BrowserRequested;
@@ -332,7 +332,7 @@ public partial class ProjectViewModel : ObservableObject
     public ObservableCollection<FileChangeInfo> CommitFiles { get; } = new();
     public ObservableCollection<CommitDiffLine> CommitDiffLines { get; } = new();
     public ObservableCollection<DeviceInfo> Devices { get; } = new();
-    /// <summary>The project's runs: in a Flutter project one per device it was run on, each a tab over the console.</summary>
+    /// <summary>The project's terminals, each a tab over the console: one per device, command or file run, and shell opened.</summary>
     public ObservableCollection<RunSession> Runs { get; } = new();
 
     // The console shown before anything has run, for notes such as "Select a device".
@@ -392,20 +392,22 @@ public partial class ProjectViewModel : ObservableObject
     /// <summary>The run shown is running: Stop, Hot reload and the input box work on it.</summary>
     public bool IsRunning => SelectedRun?.IsRunning == true;
 
-    /// <summary>Any of the project's runs is running, on any device.</summary>
+    /// <summary>Any of the project's runs is running.</summary>
     public bool IsAnyRunning => Runs.Any(r => r.IsRunning);
 
-    /// <summary>Run can start: the device it would run on (or, for a project not run on devices, its one run) isn't running.</summary>
+    /// <summary>Run can start: the device it would run on has no app running. Off a device, each run has a terminal of its own.</summary>
     public bool CanRun => RunOnDevice(DeviceFor(BoxCommand)?.Id) is not ({ IsRunning: true } or { IsRestarting: true });
 
-    /// <summary>A Flutter project's runs each have a tab over the console, named after the device.</summary>
-    public bool ShowRunTabs => Runs.Any(r => r.Device != null);
+    /// <summary>A project's console has tabs, and the buttons that add one; the phone log, shown in a console too, has neither.</summary>
+    public bool ShowRunTabs => true;
 
     /// <summary>The Run tab's input box: what's typed here goes to the running app when Enter is pressed.</summary>
     [ObservableProperty] private string _consoleInput = string.Empty;
 
     public string ConsoleInputHint => !IsRunning
         ? "Input for the app, once it's running"
+        : SelectedRun!.IsShell
+            ? "Type a command and press Enter to run it in this terminal"
         : SelectedRun!.Device != null
             ? $"Type here and press Enter to send it to the app on {SelectedRun.Title}"
             : "Type here and press Enter to send it to the app, e.g. an answer to its prompt";
@@ -1302,7 +1304,8 @@ public partial class ProjectViewModel : ObservableObject
         RefreshRunState();
     }
 
-    private RunSession? RunOnDevice(string? deviceId) => Runs.FirstOrDefault(r => r.Device?.Id == deviceId);
+    private RunSession? RunOnDevice(string? deviceId) =>
+        deviceId == null ? null : Runs.FirstOrDefault(r => r.Device?.Id == deviceId);
 
     private bool IsRunningOn(DeviceInfo? device) => RunOnDevice(device?.Id) is { IsRunning: true };
 
@@ -1311,7 +1314,6 @@ public partial class ProjectViewModel : ObservableObject
         OnPropertyChanged(nameof(IsRunning));
         OnPropertyChanged(nameof(IsAnyRunning));
         OnPropertyChanged(nameof(CanRun));
-        OnPropertyChanged(nameof(ShowRunTabs));
         OnPropertyChanged(nameof(ConsoleInputHint));
         OnPropertyChanged(nameof(CanRestart));
         RestartCommand.NotifyCanExecuteChanged();
@@ -1357,11 +1359,11 @@ public partial class ProjectViewModel : ObservableObject
 
     /// <summary>
     /// The device a run goes to, for a Flutter project: the one a command of your own names with -d, when it's listed,
-    /// else the one picked. Null for other projects.
+    /// else the one picked. Null for other projects, and for a command that runs on this PC (dart run, python).
     /// </summary>
     private DeviceInfo? DeviceFor(string? command)
     {
-        if (Kind != ProjectKind.Flutter) return null;
+        if (Kind != ProjectKind.Flutter || (command != null && FlutterService.RunsOnPc(command))) return null;
         if (command != null && FlutterService.DeviceArgument.Match(command) is { Success: true } match)
         {
             var named = match.Groups["device"].Value;
@@ -1372,16 +1374,29 @@ public partial class ProjectViewModel : ObservableObject
         return SelectedDevice;
     }
 
-    // The tab a run on the device goes in: the one it had, else a new one.
-    private RunSession RunTabFor(DeviceInfo? device)
+    // The tab a run goes in. On a device, the one the device had, else a new one. Off a device, the one the same command
+    // ran in, if it has stopped; else a new one, so each file or command has its own and one can run several times at once.
+    private RunSession RunTabFor(DeviceInfo? device, string command)
     {
-        if (RunOnDevice(device?.Id) is { } run) return run;
-
+        if (device == null)
+            return Runs.FirstOrDefault(r => r is { Device: null, IsShell: false, IsRunning: false, IsRestarting: false } && r.Command == command)
+                   ?? AddRun(null, FreeTitle(StartCommandBuilder.TitleFor(command)));
         // Two devices of one name (two emulators of one model) are told apart by their ids.
-        var title = device == null ? "Run"
-            : Runs.Any(r => r.Device?.Name == device.Name) ? $"{device.Name} ({device.Id})"
-            : device.Name;
-        run = new RunSession(device, title);
+        return RunOnDevice(device.Id)
+               ?? AddRun(device, Runs.Any(r => r.Device?.Name == device.Name) ? $"{device.Name} ({device.Id})" : device.Name);
+    }
+
+    // "app.py", then "app.py (2)" while the first has a tab.
+    private string FreeTitle(string title)
+    {
+        var free = title;
+        for (var number = 2; Runs.Any(r => r.Title == free); number++) free = $"{title} ({number})";
+        return free;
+    }
+
+    private RunSession AddRun(DeviceInfo? device, string title, bool isShell = false)
+    {
+        var run = new RunSession(device, title, isShell);
         run.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(RunSession.IsRunning) or nameof(RunSession.IsRestarting)
@@ -1423,10 +1438,11 @@ public partial class ProjectViewModel : ObservableObject
     }
 
     // customCommand is the box's command or a saved one; null runs the kind's own (flutter run / dotnet run).
-    // A Flutter project's run goes in its device's tab, and runs alongside those on other devices.
-    private void StartRun(string? customCommand)
+    // A run goes in its device's tab, or in one of its own when it isn't on a device, alongside the others. onThisPc keeps
+    // a file picked to run off the device, even one that DeviceFor can't tell runs on this PC.
+    private void StartRun(string? customCommand, bool onThisPc = false)
     {
-        var device = DeviceFor(customCommand);
+        var device = onThisPc ? null : DeviceFor(customCommand);
         if (IsRunningOn(device))
         {
             // Already running there: its tab shows instead.
@@ -1458,7 +1474,13 @@ public partial class ProjectViewModel : ObservableObject
                     return;
                 }
                 command = customCommand ?? _dotNet.BuildRunCommand(csproj!);
-                if (csproj != null) ports = _dotNet.GetLaunchPorts(csproj);
+                // Only what starts the app needs its ports: a script or dotnet test runs beside it without asking to stop it.
+                if (customCommand == null || DotNetRun.IsMatch(customCommand))
+                {
+                    if (customCommand != null && ProjectArgument.Match(customCommand) is { Success: true } named)
+                        csproj = ProjectFileNamed(named.Groups["path"].Value);
+                    if (csproj != null) ports = _dotNet.GetLaunchPorts(csproj);
+                }
                 break;
 
             default:
@@ -1471,9 +1493,60 @@ public partial class ProjectViewModel : ObservableObject
                 break;
         }
 
-        var run = RunTabFor(device);
+        // Run double-clicked: once is what was meant.
+        if (device == null && SelectedRun is { Device: null, IsRunning: true } shown && shown.Command == command
+            && DateTime.Now - shown.StartedAt < DoubleClickTime)
+            return;
+
+        var run = RunTabFor(device, command);
+        run.Command = command;
         SelectedRun = run;
         Launch(run, command, ports);
+    }
+
+    private static readonly TimeSpan DoubleClickTime = TimeSpan.FromMilliseconds(600);
+
+    private static readonly Regex DotNetRun = new(@"\bdotnet(?:\.exe)?""?\s+(?:watch|run)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex ProjectArgument = new(@"\s--project(?:=|\s+)(?:""(?<path>[^""]+)""|(?<path>\S+))",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    // The project file --project names, which can be its folder; null when there's none there.
+    private string? ProjectFileNamed(string path)
+    {
+        var full = System.IO.Path.Combine(Path, path);
+        if (File.Exists(full)) return full;
+        return Directory.Exists(full) ? Directory.EnumerateFiles(full, "*.csproj").FirstOrDefault() : null;
+    }
+
+    /// <summary>Runs files picked from the project, each in a terminal of its own; the box's command stays as it is.</summary>
+    [RelayCommand]
+    private void RunFile()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = $"Choose the files to run in {Name}, each in its own terminal",
+            InitialDirectory = Path,
+            Multiselect = true,
+            Filter = $"Scripts and programs|{RunnableFiles}|All files (*.*)|*.*",
+        };
+        if (dialog.ShowDialog() != true) return;
+        foreach (var file in dialog.FileNames) StartRun(StartCommandBuilder.Build(Path, file), onThisPc: true);
+    }
+
+    private const string RunnableFiles =
+        "*.py;*.pyw;*.js;*.mjs;*.cjs;*.ts;*.mts;*.cts;*.bat;*.cmd;*.ps1;*.sh;*.exe;*.rb;*.php;*.go;*.dart;*.java;*.csproj";
+
+    // Its errors go where its output does, so they show in the order they came; rem keeps Windows' version banner out.
+    private const string ShellCommand = "cmd.exe /k rem 2>&1";
+
+    /// <summary>Opens another terminal in the project's folder, to type commands into.</summary>
+    [RelayCommand]
+    private void NewTerminal()
+    {
+        var run = AddRun(null, FreeTitle("Terminal"), isShell: true);
+        SelectedRun = run;
+        Launch(run, ShellCommand, []);
     }
 
     // Runs the command in the run's tab, from an empty console, on the run's device. A note, if any, goes above it.
@@ -1482,14 +1555,14 @@ public partial class ProjectViewModel : ObservableObject
         var device = run.Device;
         run.Clear();
         if (note != null) run.AddDashboardLine(note);
-        if (!EnsurePortsFree(run, ports)) return;
         run.Command = command;
         run.Ports = ports;
+        if (!EnsurePortsFree(run, ports)) return;
         // A file that is part of a package or of an app in a subfolder runs the way its language runs that whole; the
         // console says what changed, then shows the command that runs.
         var plan = RunPlanner.Plan(Path, command);
         foreach (var line in plan.Notes) run.AddDashboardLine(line);
-        run.AddDashboardLine(plan.Command);
+        run.AddDashboardLine(run.IsShell ? $"Terminal in {Path}" : plan.Command);
         run.StartedAt = DateTime.Now;
         run.IsRunning = true;
 
@@ -1501,15 +1574,17 @@ public partial class ProjectViewModel : ObservableObject
             {
                 if (run.Generation != generation) return;
                 run.ShowOutput(line, partial);
-                if (partial) return;
+                // An address in a command typed isn't one being served.
+                if (partial || run.IsTypedCommand(line)) return;
                 if (Kind == ProjectKind.Flutter && run.IsRunning)
                 {
                     var text = AnsiEscape.Replace(line, string.Empty);
                     if (FlutterService.TryExtractDebuggerUrl(text) is { } debugger) run.DebuggerUrl = debugger;
                     else if (FlutterService.SaysDisconnected(text)) run.DebuggerUrl = null;
                 }
-                // Asked once the line is on screen, without holding up the output after it while the question waits.
-                if (run.PortInUse.Read(AnsiEscape.Replace(line, string.Empty)) is { } conflict)
+                // Asked once the line is on screen, without holding up the output after it while the question waits. Not in a
+                // shell: running it again would start the shell afresh, not the command typed.
+                if (!run.IsShell && run.PortInUse.Read(AnsiEscape.Replace(line, string.Empty)) is { } conflict)
                     Application.Current.Dispatcher.InvokeAsync(() => OfferToFreePortAsync(run, generation, conflict));
                 // Flutter prints VM-service and DevTools addresses, which aren't the app; only its web server's
                 // "lib/main.dart is being served at ..." is.
@@ -1525,9 +1600,11 @@ public partial class ProjectViewModel : ObservableObject
                 url = AnyInterfaceHost.Replace(url, "$1localhost");
                 if (run.DetectedUrls.Contains(url)) return;
 
+                if (run.DetectedUrls.Count == 0)
+                    run.SiteTab = Runs.Any(r => r != run && r is { IsRunning: true, SiteTab: null, DetectedUrls.Count: > 0 }) ? run.Title : null;
                 run.DetectedUrls.Add(url);
                 // The first address is the site; any after it (https beside http, say) stay buttons.
-                if (run.DetectedUrls.Count == 1 && OpenSiteOnRun) SiteOpenRequested?.Invoke(url, false, null);
+                if (run.DetectedUrls.Count == 1 && OpenSiteOnRun) SiteOpenRequested?.Invoke(run, url, false, null);
             }),
             onExit: code => Application.Current.Dispatcher.Invoke(() =>
             {
@@ -1634,7 +1711,7 @@ public partial class ProjectViewModel : ObservableObject
             foreach (var other in project.Runs)
                 if (other.IsRunning && other.Process?.Contains(pid) == true)
                     return new PortHolder(pid, project.Name,
-                        other.Device == null ? "running in Repo'N'Launcher" : $"running in Repo'N'Launcher on {other.Title}", other);
+                        other.Device == null ? $"running in Repo'N'Launcher ({other.Title})" : $"running in Repo'N'Launcher on {other.Title}", other);
 
         var commandLines = ProcessTree.CommandLines(pid);
         var owner = ProjectNamedIn(commandLines);
@@ -1714,7 +1791,7 @@ public partial class ProjectViewModel : ObservableObject
         }
     }
 
-    /// <summary>Stops the run shown; runs on other devices carry on.</summary>
+    /// <summary>Stops the run shown; the others carry on.</summary>
     [RelayCommand]
     public void Stop() => StopRun(SelectedRun);
 
@@ -1803,12 +1880,13 @@ public partial class ProjectViewModel : ObservableObject
     private bool SendToApp(string text)
     {
         if (SelectedRun is not { IsRunning: true, Process: { } process } run) return false;
-        if (!process.SendInput(text))
+        var isEchoed = run.IsAtShellPrompt;
+        if (!process.SendInput(text, isEchoed))
         {
             run.AddDashboardLine("The app isn't reading input any more.");
             return false;
         }
-        run.Echo(text);
+        if (!isEchoed) run.Echo(text);
         return true;
     }
 
@@ -1933,15 +2011,15 @@ public partial class ProjectViewModel : ObservableObject
 
     /// <summary>A URL button in the Run tab: the site, where the Open in picker says.</summary>
     [RelayCommand]
-    private void OpenSite(string url) => SiteOpenRequested?.Invoke(url, true, null);
+    private void OpenSite(string url) => SiteOpenRequested?.Invoke(SelectedRun, url, true, null);
 
     /// <summary>A URL button's menu: the site in the dashboard's browser window, whatever Open in says.</summary>
     [RelayCommand]
-    private void OpenSiteInDashboard(string url) => SiteOpenRequested?.Invoke(url, true, false);
+    private void OpenSiteInDashboard(string url) => SiteOpenRequested?.Invoke(SelectedRun, url, true, false);
 
     /// <summary>A URL button's menu: the site in the default browser, whatever Open in says.</summary>
     [RelayCommand]
-    private void OpenSiteInDefaultBrowser(string url) => SiteOpenRequested?.Invoke(url, true, true);
+    private void OpenSiteInDefaultBrowser(string url) => SiteOpenRequested?.Invoke(SelectedRun, url, true, true);
 
     /// <summary>The Run tab's Open dashboard browser: the project's browser window, running or not.</summary>
     [RelayCommand]
