@@ -63,9 +63,11 @@ public sealed partial class VirtualBleViewModel : ObservableObject
     }
 
     /// <summary>The name, or when another device has it, the next number: Pump01 gives Pump02, and Pump gives Pump 2.</summary>
-    public string FreeName(string name, VirtualBleDeviceViewModel? except = null)
+    public string FreeName(string name, VirtualBleDeviceViewModel? except = null) =>
+        NextFree(name, Devices.Where(d => d != except).Select(d => d.Name.Trim()).ToHashSet());
+
+    private static string NextFree(string name, HashSet<string> taken)
     {
-        var taken = Devices.Where(d => d != except).Select(d => d.Name.Trim()).ToHashSet();
         while (taken.Contains(name))
         {
             var digits = TrailingNumber().Match(name).Value;
@@ -95,6 +97,7 @@ public sealed partial class VirtualBleViewModel : ObservableObject
         var profile = Selected!.Profile();
         profile.Id = new VirtualBleProfile().Id;
         profile.Name = FreeName(profile.Name);
+        if (Selected.HasNickname) profile.Nickname = NextFree(Selected.DisplayName, Devices.Select(d => d.DisplayName.Trim()).ToHashSet());
         Selected = Add(profile);
         Save();
     }
@@ -105,7 +108,7 @@ public sealed partial class VirtualBleViewModel : ObservableObject
         var device = Selected!;
         // One that was only just added has nothing to lose.
         if ((device.Characteristics.Count > 0 || device.IsRunning) && System.Windows.MessageBox.Show(
-                $"Remove “{device.Name}”? {(device.IsRunning ? "It stops, and its" : "Its")} set-up and log are gone for good.",
+                $"Remove “{device.DisplayName}”? {(device.IsRunning ? "It stops, and its" : "Its")} set-up and log are gone for good.",
                 "Remove virtual device", System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Question) != System.Windows.MessageBoxResult.OK) return;
 
         if (device.StopCommand.CanExecute(null)) device.StopCommand.Execute(null);

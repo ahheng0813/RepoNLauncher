@@ -32,7 +32,11 @@ public class VirtualBleProfile
     /// <summary>Tells it from another device set up the same; its Bluetooth address comes from it.</summary>
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
+    /// <summary>What apps see when they scan. Another one makes it another device to them.</summary>
     public string Name { get; set; } = "Virtual device";
+
+    /// <summary>What the window calls it instead of <see cref="Name"/>, if anything. Apps never see it.</summary>
+    public string Nickname { get; set; } = "";
 
     /// <summary>The ready-made device that answers besides <see cref="Replies"/>, by its name; null for none.</summary>
     public string? Sample { get; set; }

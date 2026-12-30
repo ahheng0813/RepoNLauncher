@@ -21,6 +21,15 @@
             <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
         </Style>
+        <Style x:Key="Placeholder" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="{DynamicResource Text.Muted}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <!-- Where a text box's own text starts -->
+            <Setter Property="Margin" Value="11,0,10,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </Style>
         <Style x:Key="Card" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource Bg.Panel}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Border.Subtle}"/>
@@ -44,9 +53,12 @@
                         Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal">
-                <TextBlock Text="{Binding Name}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding DisplayName}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Text.Muted}" FontSize="12" Margin="14,2,0,0"
+                           VerticalAlignment="Center" ToolTip="The name apps see when they scan"
+                           Visibility="{Binding HasNickname, Converter={StaticResource BoolToVisibility}}"/>
                 <TextBlock Text="{Binding Address}" Foreground="{DynamicResource Text.Muted}" FontSize="12" Margin="14,2,0,0"
-                           VerticalAlignment="Center" ToolTip="Its Bluetooth address in the emulators. It changes with the name and the characteristics."/>
+                           VerticalAlignment="Center" ToolTip="Its Bluetooth address in the emulators. It changes with the device name and the characteristics, not with the nickname."/>
             </StackPanel>
         </DockPanel>
 
@@ -81,10 +93,19 @@
                         </ItemsControl>
                     </StackPanel>
 
+                    <!-- Apps don't see the nickname, so it can change while the device runs -->
+                    <TextBlock Text="NICKNAME" Style="{StaticResource SectionLabel}" Margin="0,0,0,8"/>
+                    <Grid Margin="0,0,0,18">
+                        <TextBox Text="{Binding Nickname, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Nickname"
+                                 ToolTip="What this window calls it. Apps don't see it, so changing it doesn't disconnect them."/>
+                        <TextBlock Text="Optional, only shown here" Style="{StaticResource Placeholder}"
+                                   Visibility="{Binding Nickname, Converter={StaticResource StringNotEmptyToVisibility}, ConverterParameter=Invert}"/>
+                    </Grid>
+
                     <StackPanel IsEnabled="{Binding IsStopped}">
-                        <TextBlock Text="DEVICE" Style="{StaticResource SectionLabel}" Margin="0,0,0,8"/>
+                        <TextBlock Text="DEVICE NAME" Style="{StaticResource SectionLabel}" Margin="0,0,0,8"/>
                         <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Device name"
-                                 ToolTip="The name apps see when they scan"/>
+                                 ToolTip="The name apps see when they scan. With another name it has another address, so apps have to find and connect to it again."/>
                         <Button Content="Start over" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
                                 Command="{Binding StartOverCommand}" ToolTip="Take out every characteristic and automatic reply"/>
 
@@ -108,7 +129,7 @@
                         <CheckBox Content="Android Studio emulators" IsChecked="{Binding ForAndroidStudioEmulators}"
                                   ToolTip="Through the emulator's own Bluetooth. The app needs nothing added."/>
                         <CheckBox Content="Phones, over this PC's Bluetooth" IsChecked="{Binding ForPhones}" Margin="0,8,0,0"
-                                  ToolTip="Every phone nearby can see it. Windows shows it under this PC's name, not the name above."/>
+                                  ToolTip="Every phone nearby can see it. Windows shows it under this PC's name, not the device name."/>
                         <CheckBox Content="Other emulators, such as LDPlayer" IsChecked="{Binding ForOtherEmulators}" Margin="0,8,0,0"
                                   ToolTip="They have no Bluetooth radio, so the app connects through an add-on, in debug builds only"/>
                     </StackPanel>

@@ -43,7 +43,7 @@
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                 <ListBox.ItemContainerStyle>
                     <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                        <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                        <Setter Property="AutomationProperties.Name" Value="{Binding FullName}"/>
                     </Style>
                 </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
@@ -51,7 +51,13 @@
                         <DockPanel Margin="8,7">
                             <Rectangle x:Name="Dot" Width="7" Height="7" Margin="0,5,10,0" VerticalAlignment="Top" Fill="{DynamicResource Border.Subtle}"/>
                             <StackPanel>
-                                <TextBlock Text="{Binding Name}" FontSize="12.5" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                <!-- The device name right after the nickname, which is the one that's cut short first -->
+                                <DockPanel HorizontalAlignment="Left" ToolTip="{Binding FullName}">
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Name}" FontSize="11" Foreground="{DynamicResource Text.Muted}"
+                                               TextTrimming="CharacterEllipsis" MaxWidth="95" Margin="8,0,0,0" VerticalAlignment="Center"
+                                               Visibility="{Binding HasNickname, Converter={StaticResource BoolToVisibility}}"/>
+                                    <TextBlock Text="{Binding DisplayName}" FontSize="12.5" TextTrimming="CharacterEllipsis"/>
+                                </DockPanel>
                                 <TextBlock Text="{Binding Summary}" FontSize="11" Foreground="{DynamicResource Text.Muted}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
                             </StackPanel>
                         </DockPanel>

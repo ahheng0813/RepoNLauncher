@@ -89,12 +89,29 @@ public sealed partial class VirtualBleDeviceViewModel : ObservableObject
         ForAndroidStudioEmulators = profile.ForAndroidStudioEmulators;
         ForOtherEmulators = profile.ForOtherEmulators;
         ForPhones = profile.ForPhones;
+        Nickname = profile.Nickname;
         Show(profile);
         Sample = Samples.FirstOrDefault(s => s.Name == profile.Sample);
         _flush.Tick += (_, _) => Flush();
     }
 
-    [ObservableProperty] private string _name = string.Empty;
+    /// <summary>What apps see. Its address comes from it, so with another name they have to find it anew.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayName), nameof(FullName))]
+    private string _name = string.Empty;
+
+    /// <summary>Only for this window, so it can change at any time, even while an app is connected.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayName), nameof(FullName), nameof(HasNickname))]
+    private string _nickname = string.Empty;
+
+    public bool HasNickname => !string.IsNullOrWhiteSpace(Nickname);
+
+    /// <summary>What the window calls it: its nickname, or its name without one.</summary>
+    public string DisplayName => HasNickname ? Nickname.Trim() : Name;
+
+    /// <summary>Both, for where one of them may be cut short.</summary>
+    public string FullName => HasNickname ? $"{DisplayName} ({Name})" : Name;
 
     /// <summary>The ready-made devices of this build; a published one has none.</summary>
     public IReadOnlyList<BleSample> Samples { get; } = BleSample.CreateAll();
@@ -167,7 +184,7 @@ public sealed partial class VirtualBleDeviceViewModel : ObservableObject
 
     private bool IsShown(BleLogRow row) => ShowHeartbeats || !row.Entry.IsHeartbeat;
 
-    // The device only: who can connect stays as it's ticked.
+    // The device only: its nickname and who can connect stay as they are.
     private void Show(VirtualBleProfile profile)
     {
         Name = profile.Name;
@@ -193,6 +210,7 @@ public sealed partial class VirtualBleDeviceViewModel : ObservableObject
     {
         Id = _id,
         Name = Name,
+        Nickname = Nickname,
         Sample = SampleAnswers ? Sample?.Name : null,
         ForAndroidStudioEmulators = ForAndroidStudioEmulators,
         ForOtherEmulators = ForOtherEmulators,
@@ -258,7 +276,7 @@ public sealed partial class VirtualBleDeviceViewModel : ObservableObject
                 throw new InvalidOperationException("Tick who can connect to it.");
             // Phones would see two as one device, this PC, with the services of both.
             if (ForPhones && _owner.Devices.FirstOrDefault(d => d != this && d.IsRunning && d.ForPhones) is { } other)
-                throw new InvalidOperationException($"Phones can only see one device at a time, since it's this PC to them, and that's “{other.Name}” now. Stop it, or untick Phones here.");
+                throw new InvalidOperationException($"Phones can only see one device at a time, since it's this PC to them, and that's “{other.DisplayName}” now. Stop it, or untick Phones here.");
             device = new VirtualBleDevice(Profile());
         }
         catch (InvalidOperationException e)
