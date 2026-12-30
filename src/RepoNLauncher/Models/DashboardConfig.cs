@@ -51,4 +51,7 @@ public class DashboardConfig
 
     /// <summary>Dark, light, or as Windows' app mode says: Settings, General.</summary>
     public RepoNLauncher.Services.AppTheme Theme { get; set; } = RepoNLauncher.Services.AppTheme.Dark;
+
+    /// <summary>The virtual Bluetooth devices, as their window last had them.</summary>
+    public List<VirtualBleProfile> VirtualBleDevices { get; set; } = new();
 }

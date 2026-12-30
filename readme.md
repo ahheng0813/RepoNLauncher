@@ -118,6 +118,13 @@ The files aren't code-signed yet, so Windows may warn before the first run: choo
   - **Rename** (the pencil) changes the name it's shown by, in Android Studio too. Its AVD name stays, so `flutter emulators --launch` and scripts still find it. Two emulators can't share a name.
   - **Delete** (the bin) removes it with its apps, files and settings, after asking. A running one has to be shut down first.
   - **Create an emulator:** pick a name, a size (small phone, medium phone or tablet) and an installed Android version.
+- **Virtual Bluetooth devices.** The Bluetooth button in the Phone screen's header opens Bluetooth Low Energy devices that aren't there: your app scans for one, connects and writes to it as it would to the real one, and the log shows every byte it sends. **Add** an empty device, set its name, add the characteristics yours has, tick who can connect, and press **Start**. It runs until **Stop**, or until the window closes.
+  - **Several devices:** add as many as you like, or **Duplicate** one. They're saved by themselves, each has its own log and address, and any number run at the same time (**Start all**, **Stop all**).
+  - **The log** follows the latest line. Scroll up to read and it stays put; **Jump to present**, or scrolling back to the bottom, follows it again.
+  - **Android Studio emulators** find it through their own Bluetooth, with nothing added to the app.
+  - **Phones** find it over this PC's Bluetooth, if its adapter can act as a device. Windows shows it under this PC's name instead of the one you set, so look for its service, and only one device at a time can be there for phones. It's off until you tick it, since every phone nearby can see it.
+  - **Other emulators**, such as LDPlayer, have no Bluetooth radio, so a Flutter app using flutter_blue_plus connects through an add-on. **Copy Flutter add-on** copies it: paste it into a file such as `lib/dev/virtual_ble.dart`, and call `VirtualBle.install();` in `main()` right after `WidgetsFlutterBinding.ensureInitialized();`. It works only in debug builds. The commands are the same as over Bluetooth, but Android's own scanning and connecting aren't tested this way.
+  - **Automatic replies** send a notification when a write starts with the bytes you give. The box under the log sends one by hand.
 - **Repos on this PC.** Finds every git repo on your drives and sorts them into **Mine** and **Others** by GitHub owner, so you can add them to the dashboard.
 - **Clone from GitHub.** Lists every repo your GitHub account can see (yours, your organizations' and ones you collaborate on) and marks each **On this PC** or **Not on this PC**, checking the dashboard, the clone folder and your drives. Search by name or description.
   - Tick as many as you like, pick a branch for any that shouldn't use the default, and press **Clone**. They're cloned one after another into the **Clone into** folder, each in a folder named after the repo, and added to the dashboard.
@@ -137,7 +144,7 @@ The files aren't code-signed yet, so Windows may warn before the first run: choo
   - **Emulators:** the emulators on this PC, to start, shut down, rename, delete or create, as in the Android emulators window.
   - **Updates:** your version, **Check for updates**, **Restart to update** once one is ready, and the release notes on GitHub.
   - **About:** the author, the dashboard's repo on GitHub, where to report a problem, the license, and **Copy version info** for a bug report.
-- **Windows of their own.** AI Chat, AI usage, Repos on this PC, Clone from GitHub, Android emulators, the phone's Files, Settings, Run consoles and site windows each have a pin in their header to keep them on top of other windows. Opening one that's open already brings it to the front, restored if it was minimized.
+- **Windows of their own.** AI Chat, AI usage, Repos on this PC, Clone from GitHub, Android emulators, Virtual Bluetooth devices, the phone's Files, Settings, Run consoles and site windows each have a pin in their header to keep them on top of other windows. Opening one that's open already brings it to the front, restored if it was minimized.
 - **AI usage bar.** Your Claude Code and Codex plan limits (5-hour, weekly or monthly) under the header, always in view. **View details** adds token use by day and by model. The dashboard never reads either tool's sign-in.
 
 ## GitHub sign-in

@@ -10,6 +10,10 @@ dotnet run --project src\RepoNLauncher
 
 Debug builds keep their settings in `%APPDATA%\RepoNLauncher-Dev` instead of `%APPDATA%\RepoNLauncher`, so running from source never touches the installed app's settings.
 
+### Ready-made virtual Bluetooth devices
+
+The **Virtual Bluetooth devices** window starts empty. To have a device of your own ready to add in it, one that answers by itself and explains its bytes in the log, add a class deriving from `BleSample` (`Services\VirtualBle\BleSample.cs`) to `src\RepoNLauncher\LocalSamples`. Each device in the window then has a button to set it up as yours. Git ignores that folder and only debug builds compile it, so it's never pushed or released, and it isn't backed up by git either.
+
 To build the single-file exe (`publish\RepoNLauncher.exe`), add a desktop shortcut and start it:
 
 ```powershell

@@ -1,0 +1,323 @@
+<!-- One of the virtual Bluetooth devices: its set-up and who can connect on the left, what apps send it on the right.
+     DataContext is its VirtualBleDeviceViewModel. -->
+<UserControl x:Class="RepoNLauncher.Controls.VirtualBleDeviceView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:RepoNLauncher.Converters"
+             xmlns:controls="clr-namespace:RepoNLauncher.Controls"
+             xmlns:ble="clr-namespace:RepoNLauncher.Services.VirtualBle">
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+        <conv:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibility"/>
+
+        <Style x:Key="SectionLabel" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style x:Key="Note" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="{DynamicResource Text.Muted}"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Bg.Panel}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Border.Subtle}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="12,10"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+        </Style>
+        <Style x:Key="LogText" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+        </Style>
+    </UserControl.Resources>
+
+    <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="Start" Style="{StaticResource Button.Primary}" Margin="0" Command="{Binding StartCommand}"
+                        Visibility="{Binding IsStopped, Converter={StaticResource BoolToVisibility}}"/>
+                <Button Content="Stop" Style="{StaticResource Button.Danger}" Margin="0" Command="{Binding StopCommand}"
+                        Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="{Binding Name}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding Address}" Foreground="{DynamicResource Text.Muted}" FontSize="12" Margin="14,2,0,0"
+                           VerticalAlignment="Center" ToolTip="Its Bluetooth address in the emulators. It changes with the name and the characteristics."/>
+            </StackPanel>
+        </DockPanel>
+
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding Status}" Foreground="{DynamicResource Text.Secondary}" FontSize="12"
+                   TextWrapping="Wrap" Margin="0,12,0,0" AutomationProperties.Name="Virtual device status"
+                   Visibility="{Binding Status, Converter={StaticResource StringNotEmptyToVisibility}}"/>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="380"/>
+                <ColumnDefinition Width="16"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- What it is and who can connect -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <StackPanel>
+                    <!-- How each way of connecting is doing, while it runs -->
+                    <StackPanel Margin="0,0,0,10" Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="CONNECTIONS" Style="{StaticResource SectionLabel}" Margin="0,0,0,8"/>
+                        <ItemsControl ItemsSource="{Binding Routes}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding State}" Style="{StaticResource Note}" FontSize="12" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <StackPanel IsEnabled="{Binding IsStopped}">
+                        <TextBlock Text="DEVICE" Style="{StaticResource SectionLabel}" Margin="0,0,0,8"/>
+                        <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Device name"
+                                 ToolTip="The name apps see when they scan"/>
+                        <Button Content="Start over" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                Command="{Binding StartOverCommand}" ToolTip="Take out every characteristic and automatic reply"/>
+
+                        <!-- Debug builds only, see BleSample -->
+                        <ItemsControl ItemsSource="{Binding Samples}" Focusable="False"
+                                      Visibility="{Binding HasSamples, Converter={StaticResource BoolToVisibility}}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding Name}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                            Command="{Binding DataContext.UseSampleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            ToolTip="Set it up as this device: it answers by itself, and the log says what the bytes mean"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <CheckBox Content="{Binding SampleLabel}" IsChecked="{Binding SampleAnswers}" Margin="0,10,0,0"
+                                  Visibility="{Binding HasSample, Converter={StaticResource BoolToVisibility}}"
+                                  ToolTip="It answers what the app writes, and the log says what the bytes mean"/>
+
+                        <TextBlock Text="WHO CAN CONNECT" Style="{StaticResource SectionLabel}" Margin="0,18,0,8"/>
+                        <CheckBox Content="Android Studio emulators" IsChecked="{Binding ForAndroidStudioEmulators}"
+                                  ToolTip="Through the emulator's own Bluetooth. The app needs nothing added."/>
+                        <CheckBox Content="Phones, over this PC's Bluetooth" IsChecked="{Binding ForPhones}" Margin="0,8,0,0"
+                                  ToolTip="Every phone nearby can see it. Windows shows it under this PC's name, not the name above."/>
+                        <CheckBox Content="Other emulators, such as LDPlayer" IsChecked="{Binding ForOtherEmulators}" Margin="0,8,0,0"
+                                  ToolTip="They have no Bluetooth radio, so the app connects through an add-on, in debug builds only"/>
+                    </StackPanel>
+
+                    <!-- Needed while the device waits for the app, too -->
+                    <Button Content="Copy Flutter add-on" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left"
+                            Margin="24,6,0,0" Command="{Binding CopyAddOnCommand}"
+                            ToolTip="Copies the Dart file that lets an app in these emulators connect"/>
+
+                    <StackPanel IsEnabled="{Binding IsStopped}">
+                        <TextBlock Text="CHARACTERISTICS" Style="{StaticResource SectionLabel}" Margin="0,18,0,8"/>
+                        <ItemsControl ItemsSource="{Binding Characteristics}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="Service" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <TextBox Grid.Column="1" Text="{Binding Service, UpdateSourceTrigger=PropertyChanged}"
+                                                         AutomationProperties.Name="Service UUID" ToolTip="4 hex digits, such as 180F, or a whole UUID"/>
+                                                <TextBlock Grid.Column="2" Text="UUID" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="10,0,8,0"/>
+                                                <TextBox Grid.Column="3" Text="{Binding Uuid, UpdateSourceTrigger=PropertyChanged}"
+                                                         AutomationProperties.Name="Characteristic UUID" ToolTip="4 hex digits, such as 2A19, or a whole UUID"/>
+                                                <Button Grid.Column="4" Content="&#xE711;" Style="{StaticResource Button.Ghost}" Margin="4,0,0,0"
+                                                        ToolTip="Remove" AutomationProperties.Name="Remove characteristic"
+                                                        Command="{Binding DataContext.RemoveCharacteristicCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"/>
+                                            </Grid>
+                                            <controls:WrapToolbar Margin="0,8,0,0">
+                                                <CheckBox Content="Read" IsChecked="{Binding CanRead}" Margin="0,0,12,0"/>
+                                                <CheckBox Content="Write" IsChecked="{Binding CanWrite}" Margin="0,0,12,0"/>
+                                                <CheckBox Content="Write, no response" IsChecked="{Binding CanWriteWithoutResponse}" Margin="0,0,12,0"/>
+                                                <CheckBox Content="Notify" IsChecked="{Binding CanNotify}" Margin="0"/>
+                                            </controls:WrapToolbar>
+                                            <DockPanel Margin="0,8,0,0" Visibility="{Binding CanRead, Converter={StaticResource BoolToVisibility}}">
+                                                <TextBlock Text="Value" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Value"
+                                                         ToolTip="What a read gets, in hex, until something is written or sent"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="Add characteristic" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0"
+                                Command="{Binding AddCharacteristicCommand}"/>
+
+                        <TextBlock Text="AUTOMATIC REPLIES" Style="{StaticResource SectionLabel}" Margin="0,18,0,8"/>
+                        <TextBlock Style="{StaticResource Note}" Margin="0,0,0,8"
+                                   Text="When a write starts with these bytes, the device sends that notification. ?? is any byte."/>
+                        <ItemsControl ItemsSource="{Binding Replies}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Text="Written" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <TextBox Grid.Column="1" Text="{Binding When, UpdateSourceTrigger=PropertyChanged}"
+                                                     AutomationProperties.Name="Bytes written" ToolTip="Such as A5 A5 03 04"/>
+                                            <Button Grid.Column="2" Content="&#xE711;" Style="{StaticResource Button.Ghost}" Margin="4,0,0,0"
+                                                    ToolTip="Remove" AutomationProperties.Name="Remove reply"
+                                                    Command="{Binding DataContext.RemoveReplyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                            <TextBlock Grid.Row="1" Text="Notify on" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,6,8,0"/>
+                                            <TextBox Grid.Row="1" Grid.Column="1" Margin="0,6,0,0" Text="{Binding Characteristic, UpdateSourceTrigger=PropertyChanged}"
+                                                     AutomationProperties.Name="Reply on characteristic"/>
+                                            <TextBlock Grid.Row="2" Text="Bytes" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,6,8,0"/>
+                                            <TextBox Grid.Row="2" Grid.Column="1" Margin="0,6,0,0" Text="{Binding Reply, UpdateSourceTrigger=PropertyChanged}"
+                                                     AutomationProperties.Name="Reply bytes"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="Add reply" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0"
+                                Command="{Binding AddReplyCommand}"/>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- What happened on it -->
+            <DockPanel Grid.Column="2">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <CheckBox Content="Show heartbeats" IsChecked="{Binding ShowHeartbeats}" VerticalAlignment="Center" Margin="0,0,14,0"
+                                  ToolTip="What the device sends every second"
+                                  Visibility="{Binding HasSamples, Converter={StaticResource BoolToVisibility}}"/>
+                        <Button Content="Copy" Style="{StaticResource Button.Secondary}" Margin="0,0,8,0" Command="{Binding CopyLogCommand}"
+                                ToolTip="Copy the log. Ctrl+C copies the lines selected."/>
+                        <Button Content="Clear" Style="{StaticResource Button.Secondary}" Margin="0" Command="{Binding ClearLogCommand}"/>
+                    </StackPanel>
+                    <TextBlock Text="LOG" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
+                </DockPanel>
+
+                <!-- Send a notification by hand -->
+                <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0" IsEnabled="{Binding IsRunning}">
+                    <TextBlock Text="NOTIFY" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <ComboBox Width="110" Height="32" ItemsSource="{Binding Notifying}" SelectedItem="{Binding SendOn}"
+                              AutomationProperties.Name="Characteristic to notify on" Margin="0,0,8,0"/>
+                    <Button DockPanel.Dock="Right" Content="Send" Style="{StaticResource Button.Secondary}" Margin="8,0,0,0" Command="{Binding SendCommand}"/>
+                    <TextBox Text="{Binding SendBytes, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center"
+                             AutomationProperties.Name="Bytes to send" ToolTip="In hex, such as A5 A5 03 38 01 00 86. Enter sends it.">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Enter" Command="{Binding SendCommand}"/>
+                        </TextBox.InputBindings>
+                    </TextBox>
+                </DockPanel>
+
+                <Grid>
+                    <ListView x:Name="LogList" ItemsSource="{Binding Log}" SelectionMode="Extended" AutomationProperties.Name="Bluetooth log"
+                              PreviewKeyDown="Log_PreviewKeyDown" PreviewMouseWheel="Log_PreviewMouseWheel" SizeChanged="Log_SizeChanged" ScrollViewer.ScrollChanged="Log_ScrollChanged"
+                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem" BasedOn="{StaticResource {x:Type ListViewItem}}">
+                                <Setter Property="Padding" Value="4,4"/>
+                                <Setter Property="VerticalContentAlignment" Value="Top"/>
+                                <Style.Triggers>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource Accent.Muted}"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.View>
+                            <GridView AllowsColumnReorder="False">
+                                <GridViewColumn Header="Time" Width="110">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate><TextBlock Text="{Binding Time}" Style="{StaticResource LogText}" Foreground="{DynamicResource Text.Muted}"/></DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="What" Width="100">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding What}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource LogText}">
+                                                        <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Kind}" Value="{x:Static ble:BleLogKind.Written}">
+                                                                <Setter Property="Foreground" Value="{DynamicResource Text.Primary}"/>
+                                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Kind}" Value="{x:Static ble:BleLogKind.Connected}">
+                                                                <Setter Property="Foreground" Value="{DynamicResource Success}"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Kind}" Value="{x:Static ble:BleLogKind.Error}">
+                                                                <Setter Property="Foreground" Value="{DynamicResource Danger}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="On" Width="55">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate><TextBlock Text="{Binding Characteristic}" Style="{StaticResource LogText}"/></DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn x:Name="BytesColumn" Header="Bytes" Width="200">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate><TextBlock Text="{Binding Bytes}" Style="{StaticResource LogText}"/></DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn x:Name="MeaningColumn" Header="Meaning" Width="300">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate><TextBlock Text="{Binding Meaning}" Style="{StaticResource LogText}"/></DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn x:Name="WithColumn" Header="With" Width="190">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate><TextBlock Text="{Binding Route}" Style="{StaticResource LogText}" Foreground="{DynamicResource Text.Secondary}"/></DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+
+                    <!-- Shown while scrolled up to read, as in the Run console. Over the log's bottom corner, clear of its scrollbars. -->
+                    <Button x:Name="JumpToPresentButton" Style="{StaticResource Button.Secondary}" Visibility="Collapsed"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,22"
+                            Background="{DynamicResource Bg.PanelAlt}" Focusable="False"
+                            AutomationProperties.Name="Jump to present"
+                            ToolTip="Go to the latest line and follow it again as more comes (Ctrl+End in the log)"
+                            Click="JumpToPresent_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE74B;" FontFamily="Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Text="Jump to present" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>

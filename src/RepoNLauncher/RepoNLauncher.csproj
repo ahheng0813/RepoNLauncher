@@ -27,4 +27,14 @@
     <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- What the Virtual Bluetooth device window copies into Flutter apps -->
+    <EmbeddedResource Include="Assets\virtual_ble.dart" LogicalName="virtual_ble.dart" />
+  </ItemGroup>
+
+  <!-- Ready-made virtual Bluetooth devices of whoever develops the app. Git ignores the folder, and a release never has them. -->
+  <ItemGroup Condition="'$(Configuration)' != 'Debug'">
+    <Compile Remove="LocalSamples\**" />
+  </ItemGroup>
+
 </Project>

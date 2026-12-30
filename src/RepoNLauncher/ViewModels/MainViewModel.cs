@@ -363,6 +363,13 @@ public partial class MainViewModel : ObservableObject
         PersistConfig();
     }
 
+    /// <summary>For a new Virtual Bluetooth devices window, with the devices that are saved.</summary>
+    public VirtualBleViewModel CreateVirtualBle() => new(_emulators, _config.VirtualBleDevices, profiles =>
+    {
+        _config.VirtualBleDevices = profiles;
+        PersistConfig();
+    });
+
     private void SaveTheme(AppTheme theme)
     {
         _config.Theme = theme;

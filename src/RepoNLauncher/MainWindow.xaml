@@ -1329,6 +1329,9 @@
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                             <Button Content="&#xE8EA;" ToolTip="Android emulators: start one, or create one" Style="{StaticResource Button.Ghost}"
                                     AutomationProperties.Name="Android emulators" Click="OpenEmulators_Click"/>
+                            <Button Content="&#xE702;" ToolTip="Virtual Bluetooth devices: see what an app sends to a Bluetooth device, without the device"
+                                    Style="{StaticResource Button.Ghost}"
+                                    AutomationProperties.Name="Virtual Bluetooth devices" Click="OpenVirtualBle_Click"/>
                             <Button Command="{Binding ToggleAudioCommand}">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource Button.Ghost}">

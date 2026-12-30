@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private AiUsageWindow? _aiUsageWindow;
     private AgentChatWindow? _agentChatWindow;
     private EmulatorsWindow? _emulatorsWindow;
+    private VirtualBleWindow? _virtualBleWindow;
     private SettingsWindow? _settingsWindow;
 
     // Keeps the AI usage bar current while the dashboard is open; plan limits are checked again every few minutes.
@@ -319,6 +320,19 @@ public partial class MainWindow : Window
         _emulatorsWindow = new EmulatorsWindow(vm.Emulators) { Owner = this };
         _emulatorsWindow.Closed += (_, _) => _emulatorsWindow = null;
         _emulatorsWindow.Show();
+    }
+
+    private void OpenVirtualBle_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm) return;
+        if (_virtualBleWindow != null)
+        {
+            NativeMethods.BringToFront(_virtualBleWindow);
+            return;
+        }
+        _virtualBleWindow = new VirtualBleWindow(vm.CreateVirtualBle()) { Owner = this };
+        _virtualBleWindow.Closed += (_, _) => _virtualBleWindow = null;
+        _virtualBleWindow.Show();
     }
 
     private void OpenAiUsage_Click(object sender, RoutedEventArgs e)
