@@ -19,6 +19,33 @@
         <conv:FileChangeTypeToLetterConverter x:Key="ChangeTypeToLetter"/>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
 
+        <!-- A divider to drag, with a short bar in its middle that lights up under the mouse -->
+        <Style x:Key="DragDivider" TargetType="GridSplitter">
+            <Setter Property="ResizeBehavior" Value="PreviousAndNext"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GridSplitter">
+                        <Border Background="Transparent">
+                            <Rectangle x:Name="Grip" Width="36" Height="3" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Fill="{DynamicResource Border.Strong}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="ResizeDirection" Value="Columns">
+                                <Setter TargetName="Grip" Property="Width" Value="3"/>
+                                <Setter TargetName="Grip" Property="Height" Value="36"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Grip" Property="Fill" Value="{DynamicResource Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Project list row: checkbox, kind, name/branch/status, indicators, and a > cursor on the selected one.
              The highlight follows ProjectViewModel.IsSelected rather than the tree's own selection. -->
         <Style x:Key="ProjectTreeItem" TargetType="TreeViewItem">
@@ -856,28 +883,64 @@
                                 </Border>
 
                                 <Grid>
-                                    <!-- The file list keeps to 300 wide, but on a narrow window takes no more than its share -->
+                                    <!-- Until its divider is dragged, the file list keeps to 288 wide, but on a narrow window takes no
+                                         more than its share -->
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="2*" MinWidth="200" MaxWidth="300"/>
-                                        <ColumnDefinition Width="3*"/>
+                                        <ColumnDefinition x:Name="ChangesFilesColumn" Width="2*" MinWidth="188" MaxWidth="288"/>
+                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition x:Name="ChangesDiffColumn" Width="3*" MinWidth="160"/>
                                     </Grid.ColumnDefinitions>
 
-                                    <DockPanel Grid.Column="0" Margin="0,0,12,0">
-                                    <Border DockPanel.Dock="Bottom" Margin="0,10,0,0" Padding="10" Background="{DynamicResource Bg.PanelAlt}"
+                                    <GridSplitter Grid.Column="1" ResizeDirection="Columns" Style="{StaticResource DragDivider}"
+                                                  PreviewMouseLeftButtonDown="ChangesColumnsDivider_PreviewMouseLeftButtonDown"/>
+
+                                    <!-- Until its divider is dragged, the commit panel is as tall as what's in it, a long message
+                                         scrolling; the files always keep some room. -->
+                                    <Grid Grid.Column="0">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition x:Name="ChangesFilesRow" Height="*" MinHeight="90"/>
+                                        <RowDefinition Height="12"/>
+                                        <RowDefinition x:Name="ChangesCommitRow" Height="Auto" MinHeight="180"/>
+                                    </Grid.RowDefinitions>
+
+                                    <GridSplitter Grid.Row="1" ResizeDirection="Rows" Style="{StaticResource DragDivider}"
+                                                  PreviewMouseLeftButtonDown="ChangesRowsDivider_PreviewMouseLeftButtonDown"/>
+
+                                    <Border Grid.Row="2" Padding="10" Background="{DynamicResource Bg.PanelAlt}"
                                             CornerRadius="0" BorderBrush="{DynamicResource Border.Subtle}" BorderThickness="1">
-                                        <StackPanel>
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="*" MinHeight="56"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition>
+                                                    <RowDefinition.Style>
+                                                        <Style TargetType="RowDefinition">
+                                                            <Setter Property="Height" Value="2*"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Visibility, ElementName=ChangesStatus}" Value="Collapsed">
+                                                                    <Setter Property="Height" Value="Auto"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </RowDefinition.Style>
+                                                </RowDefinition>
+                                            </Grid.RowDefinitions>
                                             <TextBlock Text="COMMIT MESSAGE" Style="{StaticResource SectionLabel}"/>
-                                            <TextBox Height="64" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                            <TextBox Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                                                      Text="{Binding CommitMessage, UpdateSourceTrigger=PropertyChanged}"/>
-                                            <Button Content="Commit All Changes" Style="{StaticResource Button.Primary}"
+                                            <Button Grid.Row="2" Content="Commit All Changes" Style="{StaticResource Button.Primary}"
                                                     Margin="0,8,0,0" HorizontalAlignment="Stretch" Command="{Binding CommitCommand}"/>
-                                            <TextBlock Text="{Binding StatusMessage}" Foreground="{DynamicResource Cyan}" FontSize="11"
-                                                       TextWrapping="Wrap" Margin="0,8,0,0"
-                                                       Visibility="{Binding StatusMessage, Converter={StaticResource StringNotEmptyToVisibility}}"/>
-                                        </StackPanel>
+                                            <ScrollViewer x:Name="ChangesStatus" Grid.Row="3" MaxHeight="96" Margin="0,8,0,0"
+                                                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                                          Visibility="{Binding StatusMessage, Converter={StaticResource StringNotEmptyToVisibility}}">
+                                                <TextBlock Text="{Binding StatusMessage}" Foreground="{DynamicResource Cyan}" FontSize="11"
+                                                           TextWrapping="Wrap"/>
+                                            </ScrollViewer>
+                                        </Grid>
                                     </Border>
 
-                                    <Border Background="{DynamicResource Bg.PanelAlt}" CornerRadius="0"
+                                    <Border Grid.Row="0" Background="{DynamicResource Bg.PanelAlt}" CornerRadius="0"
                                             BorderBrush="{DynamicResource Border.Subtle}" BorderThickness="1">
                                       <Grid>
                                         <TextBlock Text="Working tree clean — no changes." Foreground="{DynamicResource Text.Muted}"
@@ -908,9 +971,9 @@
                                         </ListBox>
                                       </Grid>
                                     </Border>
-                                    </DockPanel>
+                                    </Grid>
 
-                                    <Grid Grid.Column="1">
+                                    <Grid Grid.Column="2">
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto"/>
                                             <RowDefinition Height="*"/>

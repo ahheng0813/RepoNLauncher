@@ -103,11 +103,11 @@ public partial class PhoneFilesWindow : Window
         }
         if (create() is not { } viewModel) return;
 
-        // Owned by the dashboard, not a popped-out phone screen, so it stays when that's docked back.
-        var window = new PhoneFilesWindow(viewModel) { Owner = System.Windows.Application.Current.MainWindow };
+        // Placed on the dashboard, not a popped-out phone screen, and stays when that's docked back.
+        var window = new PhoneFilesWindow(viewModel);
         OpenWindows[serial] = window;
         window.Closed += (_, _) => OpenWindows.Remove(serial);
-        window.Show();
+        SeparateWindows.Show(window, System.Windows.Application.Current.MainWindow);
     }
 
     protected override void OnClosing(CancelEventArgs e)

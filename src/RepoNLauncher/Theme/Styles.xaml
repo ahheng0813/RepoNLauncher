@@ -31,7 +31,10 @@
         </Style.Triggers>
     </Style>
 
+    <!-- A tooltip inherits from what it's on: over an inverse-video block, such as a primary button, its text would take
+         Text.OnAccent and disappear into the tooltip's own background. -->
     <Style TargetType="ToolTip">
+        <Setter Property="controls:InverseVideo.IsOn" Value="False"/>
         <Setter Property="Background" Value="{DynamicResource Bg.App}"/>
         <Setter Property="Foreground" Value="{DynamicResource Text.Primary}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Border.Strong}"/>

@@ -20,7 +20,6 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         DataContext = viewModel;
         _dashboard = dashboard;
-        Owner = dashboard;
 
         SourceInitialized += (_, _) => NativeMethods.UseThemedTitleBar(new WindowInteropHelper(this).Handle);
         // The desktop icon may have been deleted, and the clock has moved on, since it was last open.
@@ -35,7 +34,7 @@ public partial class SettingsWindow : Window
     {
         Tabs.SelectedIndex = (int)page;
         if (IsVisible) NativeMethods.BringToFront(this);
-        else Show();
+        else SeparateWindows.Show(this, _dashboard);
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

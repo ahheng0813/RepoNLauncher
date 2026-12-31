@@ -4,7 +4,7 @@
         xmlns:controls="clr-namespace:RepoNLauncher.Controls"
         xmlns:conv="clr-namespace:RepoNLauncher.Converters"
         Title="Settings - Repo'N'Launcher" Width="720" Height="720" MinWidth="560" MinHeight="460"
-        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
         Background="{DynamicResource Bg.App}"
         FontFamily="{StaticResource Font.Mono}">
 

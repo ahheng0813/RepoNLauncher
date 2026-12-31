@@ -89,6 +89,7 @@ public partial class MainWindow : Window
             BrowserWindow.CloseAll();
             RunConsoleWindow.CloseAll();
             DeviceLogWindow.CloseAll();
+            SeparateWindows.CloseAll();
             if (DataContext is not MainViewModel vm) return;
             vm.AgentChat.StopAll();
             vm.PhoneScreen.Shutdown();
@@ -224,6 +225,27 @@ public partial class MainWindow : Window
         PhoneColumn.Width = new GridLength(_phoneWidthSet);
     }
 
+    // Dragging the divider under the changed files takes the commit panel off sizing itself to its text: from then on the
+    // two share the height as they were dragged, however tall the window is.
+    private void ChangesRowsDivider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (ChangesCommitRow.Height.IsStar) return;
+        var (files, commit) = (ChangesFilesRow.ActualHeight, ChangesCommitRow.ActualHeight);
+        ChangesFilesRow.Height = new GridLength(files, GridUnitType.Star);
+        ChangesCommitRow.Height = new GridLength(commit, GridUnitType.Star);
+        ChangesStatus.MaxHeight = double.PositiveInfinity;
+    }
+
+    // Likewise the divider beside them lets the changed files go wider than they start out.
+    private void ChangesColumnsDivider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (double.IsPositiveInfinity(ChangesFilesColumn.MaxWidth)) return;
+        var (files, diff) = (ChangesFilesColumn.ActualWidth, ChangesDiffColumn.ActualWidth);
+        ChangesFilesColumn.Width = new GridLength(files, GridUnitType.Star);
+        ChangesDiffColumn.Width = new GridLength(diff, GridUnitType.Star);
+        ChangesFilesColumn.MaxWidth = double.PositiveInfinity;
+    }
+
     // Clicking a device in the phone panel, its screen or its name above it, picks it for the panel's tools.
     private void DockedScreen_ScreenClicked(object? sender, EventArgs e) => SelectDockedScreen(sender);
 
@@ -289,9 +311,9 @@ public partial class MainWindow : Window
             NativeMethods.BringToFront(_pcReposWindow);
             return;
         }
-        _pcReposWindow = new PcReposWindow(vm.PcRepos) { Owner = this };
+        _pcReposWindow = new PcReposWindow(vm.PcRepos);
         _pcReposWindow.Closed += (_, _) => _pcReposWindow = null;
-        _pcReposWindow.Show();
+        SeparateWindows.Show(_pcReposWindow, this);
     }
 
     private void OpenCloneRepos_Click(object sender, RoutedEventArgs e)
@@ -304,9 +326,9 @@ public partial class MainWindow : Window
             NativeMethods.BringToFront(_cloneReposWindow);
             return;
         }
-        _cloneReposWindow = new CloneReposWindow(vm.CloneRepos) { Owner = this };
+        _cloneReposWindow = new CloneReposWindow(vm.CloneRepos);
         _cloneReposWindow.Closed += (_, _) => _cloneReposWindow = null;
-        _cloneReposWindow.Show();
+        SeparateWindows.Show(_cloneReposWindow, this);
     }
 
     private void OpenEmulators_Click(object sender, RoutedEventArgs e)
@@ -317,9 +339,9 @@ public partial class MainWindow : Window
             NativeMethods.BringToFront(_emulatorsWindow);
             return;
         }
-        _emulatorsWindow = new EmulatorsWindow(vm.Emulators) { Owner = this };
+        _emulatorsWindow = new EmulatorsWindow(vm.Emulators);
         _emulatorsWindow.Closed += (_, _) => _emulatorsWindow = null;
-        _emulatorsWindow.Show();
+        SeparateWindows.Show(_emulatorsWindow, this);
     }
 
     private void OpenVirtualBle_Click(object sender, RoutedEventArgs e)
@@ -330,9 +352,9 @@ public partial class MainWindow : Window
             NativeMethods.BringToFront(_virtualBleWindow);
             return;
         }
-        _virtualBleWindow = new VirtualBleWindow(vm.CreateVirtualBle()) { Owner = this };
+        _virtualBleWindow = new VirtualBleWindow(vm.CreateVirtualBle());
         _virtualBleWindow.Closed += (_, _) => _virtualBleWindow = null;
-        _virtualBleWindow.Show();
+        SeparateWindows.Show(_virtualBleWindow, this);
     }
 
     private void OpenAiUsage_Click(object sender, RoutedEventArgs e)
@@ -343,9 +365,9 @@ public partial class MainWindow : Window
             NativeMethods.BringToFront(_aiUsageWindow);
             return;
         }
-        _aiUsageWindow = new AiUsageWindow(vm.AiUsage) { Owner = this };
+        _aiUsageWindow = new AiUsageWindow(vm.AiUsage);
         _aiUsageWindow.Closed += (_, _) => _aiUsageWindow = null;
-        _aiUsageWindow.Show();
+        SeparateWindows.Show(_aiUsageWindow, this);
     }
 
     // Chats keep running with the window closed; reopening it shows where they got to.
@@ -357,9 +379,9 @@ public partial class MainWindow : Window
             NativeMethods.BringToFront(_agentChatWindow);
             return;
         }
-        _agentChatWindow = new AgentChatWindow(vm.AgentChat) { Owner = this };
+        _agentChatWindow = new AgentChatWindow(vm.AgentChat);
         _agentChatWindow.Closed += (_, _) => _agentChatWindow = null;
-        _agentChatWindow.Show();
+        SeparateWindows.Show(_agentChatWindow, this);
     }
 
     private async void NewBranch_Click(object sender, RoutedEventArgs e)
