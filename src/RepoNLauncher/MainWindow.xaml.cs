@@ -279,6 +279,17 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() == true && dialog.Result != null) vm.SaveOpenWithApps(dialog.Result);
     }
 
+    // Adding or editing a URL starts in its box, with the URL selected.
+    private void SiteUrlBox_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (!SiteUrlBox.IsVisible) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            SiteUrlBox.Focus();
+            SiteUrlBox.SelectAll();
+        }, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
     private void SignInToGitHub_Click(object sender, RoutedEventArgs e) => SignInToGitHub();
 
     internal bool SignInToGitHub(Window? owner = null) =>

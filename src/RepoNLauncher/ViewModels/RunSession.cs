@@ -30,6 +30,9 @@ public sealed partial class RunSession(DeviceInfo? device, string title, bool is
     /// <summary>Addresses the app printed that it serves on.</summary>
     public ObservableCollection<string> DetectedUrls { get; } = new();
 
+    /// <summary>It has printed the address of its site, the first one that isn't hidden.</summary>
+    internal bool HasSite { get; set; }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ToolTip))]
     private bool _isRunning;
@@ -76,6 +79,7 @@ public sealed partial class RunSession(DeviceInfo? device, string title, bool is
     {
         ConsoleOutput.Clear();
         DetectedUrls.Clear();
+        HasSite = false;
         DebuggerUrl = null;
         PortInUse = new();
         _lastLineIsPartial = false;

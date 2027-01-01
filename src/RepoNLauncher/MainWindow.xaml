@@ -1282,49 +1282,6 @@
                                             ToolTip="Start an Android emulator to run on, or create one" Click="OpenEmulators_Click"
                                             Visibility="{Binding Kind, Converter={StaticResource EnumToVisibility}, ConverterParameter=Flutter}"/>
 
-                                    <!-- Addresses the running server printed (dotnet, or any dev server's localhost URL); several go onto
-                                         more lines when they don't fit on one -->
-                                    <DockPanel VerticalAlignment="Center">
-                                        <DockPanel.Style>
-                                            <Style TargetType="DockPanel">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding DetectedUrls.Count}" Value="0">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </DockPanel.Style>
-                                        <TextBlock DockPanel.Dock="Left" Text="URL" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <ItemsControl ItemsSource="{Binding DetectedUrls}">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <controls:WrapToolbar/>
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Button Content="{Binding}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,0"
-                                                            Command="{Binding DataContext.OpenSiteCommand, ElementName=ProjectTabControl}"
-                                                            CommandParameter="{Binding}"
-                                                            Tag="{Binding DataContext, ElementName=ProjectTabControl}"
-                                                            ToolTip="Open the site, where Open in below says. Right-click to open it in the dashboard browser or your default browser instead.">
-                                                            <Button.ContextMenu>
-                                                                <!-- Just this once, whatever Open in says -->
-                                                                <ContextMenu>
-                                                                    <MenuItem Header="Open in the dashboard browser"
-                                                                              Command="{Binding PlacementTarget.Tag.OpenSiteInDashboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                                                                              CommandParameter="{Binding}"/>
-                                                                    <MenuItem Header="{x:Static services:DefaultBrowser.OpenLabel}"
-                                                                              Command="{Binding PlacementTarget.Tag.OpenSiteInDefaultBrowserCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                                                                              CommandParameter="{Binding}"/>
-                                                                </ContextMenu>
-                                                            </Button.ContextMenu>
-                                                    </Button>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </DockPanel>
-
                                     <Button Content="▶  Run" Style="{StaticResource Button.Primary}" Margin="16,0,8,0"
                                             Command="{Binding RunCommand}" IsEnabled="{Binding CanRun}"
                                             ToolTip="Runs the start command in a terminal of its own. Already running, it runs once more in another; a Flutter app runs once on each device."/>
@@ -1335,6 +1292,104 @@
                                             Command="{Binding RestartCommand}"
                                             ToolTip="Stops the app whose console shows and runs it again: the same command, on the same device"/>
                                 </controls:WrapToolbar>
+
+                                <!-- The project's URLs: those saved for it, then the addresses the running server printed (dotnet, or any dev
+                                     server's localhost URL). On a row of their own: however many lines they take, Run, Stop and Restart stay put -->
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                                    <DockPanel.Resources>
+                                        <CollectionViewSource x:Key="SiteUrlItems" Source="{Binding SiteUrls.Items}"/>
+                                        <CollectionViewSource x:Key="HiddenSiteUrls" Source="{Binding SiteUrls.Hidden}"/>
+                                    </DockPanel.Resources>
+                                    <TextBlock DockPanel.Dock="Left" Text="URL" Style="{StaticResource SectionLabel}"
+                                               VerticalAlignment="Top" Margin="0,9,12,0"/>
+
+                                    <!-- Adds a URL, or changes the one whose pencil was pressed. Enter saves it, Esc leaves it. -->
+                                    <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0"
+                                                Visibility="{Binding SiteUrls.IsEditorOpen, Converter={StaticResource BoolToVisibility}}">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="Cancel" Style="{StaticResource Button.Secondary}" Margin="8,0,0,0"
+                                                    AutomationProperties.Name="Cancel URL" Command="{Binding SiteUrls.CancelEditCommand}"/>
+                                            <Button DockPanel.Dock="Right" Content="Save" Style="{StaticResource Button.Secondary}" Margin="8,0,0,0"
+                                                    AutomationProperties.Name="Save URL" Command="{Binding SiteUrls.SaveEditCommand}"/>
+                                            <Grid>
+                                                <TextBox x:Name="SiteUrlBox" FontFamily="{StaticResource Font.Mono}" AutomationProperties.Name="URL"
+                                                         Text="{Binding SiteUrls.EditorText, UpdateSourceTrigger=PropertyChanged}"
+                                                         IsVisibleChanged="SiteUrlBox_IsVisibleChanged">
+                                                    <TextBox.InputBindings>
+                                                        <KeyBinding Key="Enter" Command="{Binding SiteUrls.SaveEditCommand}"/>
+                                                        <KeyBinding Key="Escape" Command="{Binding SiteUrls.CancelEditCommand}"/>
+                                                    </TextBox.InputBindings>
+                                                </TextBox>
+                                                <TextBlock Text="e.g. localhost:3000/admin" Foreground="{DynamicResource Text.Muted}" FontSize="12.5"
+                                                           VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False"
+                                                           Visibility="{Binding Text, ElementName=SiteUrlBox, Converter={StaticResource StringNotEmptyToVisibility}, ConverterParameter=Invert}"/>
+                                            </Grid>
+                                        </DockPanel>
+                                        <TextBlock Text="{Binding SiteUrls.EditorError}" Foreground="{DynamicResource Danger}" FontSize="12"
+                                                   TextWrapping="Wrap" Margin="0,5,0,0"
+                                                   Visibility="{Binding SiteUrls.EditorError, Converter={StaticResource StringNotEmptyToVisibility}}"/>
+                                    </StackPanel>
+
+                                    <ItemsControl Focusable="False">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <controls:WrapToolbar/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.Resources>
+                                            <DataTemplate DataType="{x:Type vm:SiteUrl}">
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,12,0">
+                                                    <Button Content="{Binding Url}" Style="{StaticResource Button.Secondary}" Margin="0"
+                                                            Command="{Binding DataContext.OpenSiteCommand, ElementName=ProjectTabControl}"
+                                                            CommandParameter="{Binding Url}"
+                                                            Tag="{Binding DataContext, ElementName=ProjectTabControl}"
+                                                            ToolTip="Open the site, where Open in below says. Right-click to open it in the dashboard browser or your default browser instead.">
+                                                        <Button.ContextMenu>
+                                                            <!-- Just this once, whatever Open in says -->
+                                                            <ContextMenu>
+                                                                <MenuItem Header="Open in the dashboard browser"
+                                                                          Command="{Binding PlacementTarget.Tag.OpenSiteInDashboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                          CommandParameter="{Binding Url}"/>
+                                                                <MenuItem Header="{x:Static services:DefaultBrowser.OpenLabel}"
+                                                                          Command="{Binding PlacementTarget.Tag.OpenSiteInDefaultBrowserCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                          CommandParameter="{Binding Url}"/>
+                                                            </ContextMenu>
+                                                        </Button.ContextMenu>
+                                                    </Button>
+                                                    <Button Content="&#xE70F;" Style="{StaticResource Button.Ghost}" FontSize="11" Margin="4,0,0,0"
+                                                            Command="{Binding DataContext.SiteUrls.EditCommand, ElementName=ProjectTabControl}"
+                                                            CommandParameter="{Binding}"
+                                                            AutomationProperties.Name="{Binding Url, StringFormat=Edit {0}}"
+                                                            ToolTip="Edit this URL. It's kept for the project."/>
+                                                    <Button Content="✕" Style="{StaticResource Button.Icon}" Margin="2,0,0,0"
+                                                            Command="{Binding DataContext.SiteUrls.RemoveCommand, ElementName=ProjectTabControl}"
+                                                            CommandParameter="{Binding}"
+                                                            AutomationProperties.Name="{Binding Url, StringFormat=Remove {0}}"
+                                                            ToolTip="{Binding RemoveToolTip}"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                            <!-- After the last URL. In templates, as buttons put straight in the list would only be list items to a screen reader. -->
+                                            <DataTemplate DataType="{x:Type vm:AddSiteUrl}">
+                                                <Button Content="＋ Add URL" Style="{StaticResource Button.Secondary}" Margin="0,0,8,0"
+                                                        AutomationProperties.Name="Add URL"
+                                                        Command="{Binding DataContext.SiteUrls.AddCommand, ElementName=ProjectTabControl}"
+                                                        ToolTip="Keep a URL for this project, to open it with one click whether it runs or not. The addresses the app prints are added by themselves."/>
+                                            </DataTemplate>
+                                            <DataTemplate DataType="{x:Type vm:HiddenSiteUrls}">
+                                                <Button Content="{Binding Label}" Style="{StaticResource Button.Secondary}" Margin="0"
+                                                        Command="{Binding DataContext.SiteUrls.ShowHiddenCommand, ElementName=ProjectTabControl}"
+                                                        ToolTip="Bring back the addresses the app printed that you hid"/>
+                                            </DataTemplate>
+                                        </ItemsControl.Resources>
+                                        <ItemsControl.ItemsSource>
+                                            <CompositeCollection>
+                                                <CollectionContainer Collection="{Binding Source={StaticResource SiteUrlItems}}"/>
+                                                <vm:AddSiteUrl/>
+                                                <CollectionContainer Collection="{Binding Source={StaticResource HiddenSiteUrls}}"/>
+                                            </CompositeCollection>
+                                        </ItemsControl.ItemsSource>
+                                    </ItemsControl>
+                                </DockPanel>
 
                                 <!-- Where the site the app serves opens (the same for every project), and whether a run opens it by itself -->
                                 <controls:WrapToolbar DockPanel.Dock="Top" Margin="0,0,0,12">

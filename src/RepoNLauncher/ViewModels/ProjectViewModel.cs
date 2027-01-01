@@ -341,8 +341,9 @@ public partial class ProjectViewModel : ObservableObject
     /// <summary>The console shown: the picked run's.</summary>
     public ObservableCollection<string> ConsoleOutput => (SelectedRun ?? _noRun).ConsoleOutput;
 
-    /// <summary>The addresses the picked run's app serves on.</summary>
-    public ObservableCollection<string> DetectedUrls => (SelectedRun ?? _noRun).DetectedUrls;
+    /// <summary>The URL buttons: those saved for the project, and the addresses the picked run's app serves on.</summary>
+    public SiteUrlsViewModel SiteUrls { get; }
+
     public ObservableCollection<EnvEntry> EnvEntries { get; } = new();
     public ObservableCollection<FileChangeInfo> ChangedFiles { get; } = new();
     public ObservableCollection<StashInfo> Stashes { get; } = new();
@@ -439,6 +440,8 @@ public partial class ProjectViewModel : ObservableObject
         _ides = ides;
         _emulators = emulators;
         SavedCommands = new ObservableCollection<string>(info.SavedRunCommands ?? new List<string>());
+        SiteUrls = new SiteUrlsViewModel(info, () => SettingsChanged?.Invoke());
+        SiteUrls.Follow(_noRun.DetectedUrls);
     }
 
     [RelayCommand]
@@ -1300,7 +1303,7 @@ public partial class ProjectViewModel : ObservableObject
             && Devices.FirstOrDefault(d => d.Id == device.Id) is { } listed)
             SelectedDevice = listed;
         OnPropertyChanged(nameof(ConsoleOutput));
-        OnPropertyChanged(nameof(DetectedUrls));
+        SiteUrls.Follow((value ?? _noRun).DetectedUrls);
         RefreshRunState();
     }
 
@@ -1604,7 +1607,9 @@ public partial class ProjectViewModel : ObservableObject
                     run.SiteTab = Runs.Any(r => r != run && r is { IsRunning: true, SiteTab: null, DetectedUrls.Count: > 0 }) ? run.Title : null;
                 run.DetectedUrls.Add(url);
                 // The first address is the site; any after it (https beside http, say) stay buttons.
-                if (run.DetectedUrls.Count == 1 && OpenSiteOnRun) SiteOpenRequested?.Invoke(run, url, false, null);
+                if (run.HasSite || SiteUrls.SiteFor(url) is not { } site) return;
+                run.HasSite = true;
+                if (OpenSiteOnRun) SiteOpenRequested?.Invoke(run, site, false, null);
             }),
             onExit: code => Application.Current.Dispatcher.Invoke(() =>
             {
